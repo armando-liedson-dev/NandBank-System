@@ -282,16 +282,27 @@ export const gateway = {
     post<{ ok: boolean; status: string }>(`/api/admin/cards/${encodeURIComponent(id)}/review`, {
       approved,
     }),
-  regionalMaintenance: () => get<{ regions: Array<{ region: string; state: string; blocked: boolean }> }>("/api/maintenance/regions"),
+  regionalMaintenance: () =>
+    get<{ regions: Array<{ region: string; state: string; blocked: boolean }> }>(
+      "/api/maintenance/regions",
+    ),
   intercontinentalStatus: () => get<GatewayIntercontinentalStatus>("/api/admin/intercontinental"),
   promoteIntercontinental: (code: string, candidate_region: string) =>
-    request<{ ok: boolean; message: string; fanout: Array<{ region: string; ready: boolean; error?: string }> }>(
+    request<{
+      ok: boolean;
+      message: string;
+      fanout: Array<{ region: string; ready: boolean; error?: string }>;
+    }>(
       `/api/admin/intercontinental/${encodeURIComponent(code)}/promote`,
       { method: "POST", body: JSON.stringify({ candidate_region }) },
       600_000,
     ),
   rejoinIntercontinental: (code: string) =>
-    request<{ ok: boolean; message: string; fanout: Array<{ region: string; ready: boolean; error?: string }> }>(
+    request<{
+      ok: boolean;
+      message: string;
+      fanout: Array<{ region: string; ready: boolean; error?: string }>;
+    }>(
       `/api/admin/intercontinental/${encodeURIComponent(code)}/rejoin`,
       { method: "POST", body: JSON.stringify({}) },
       1_800_000,

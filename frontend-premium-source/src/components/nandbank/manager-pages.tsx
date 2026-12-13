@@ -41,7 +41,12 @@ import { errorMessage, useNandQuery } from "@/lib/nandbank/query";
 import { formatDate, regionLabel } from "@/lib/nandbank/presentation";
 import { DEMO_MODE, gateway } from "@/services/api/client";
 import { DEMO_NODES, DEMO_STATS, DEMO_TRANSFERS } from "@/services/api/demo";
-import type { GatewayMe, GatewayNode, GatewayRole, GatewayIntercontinentalRoute } from "@/services/api/types";
+import type {
+  GatewayMe,
+  GatewayNode,
+  GatewayRole,
+  GatewayIntercontinentalRoute,
+} from "@/services/api/types";
 
 const demoRegionalManager: GatewayMe = {
   user: {
@@ -384,7 +389,6 @@ const reasonOptions = [
 
 type NodeActionChoice = { code: string; action: "STOP_PRIMARY" | "START_PRIMARY"; label: string };
 
-
 function IntercontinentalFailoverPanel() {
   const queryClient = useQueryClient();
   const status = useNandQuery(["intercontinental-status"], gateway.intercontinentalStatus, {
@@ -394,7 +398,9 @@ function IntercontinentalFailoverPanel() {
   // NB_REJOIN_UI_V3: actual server progress, not a simulated percentage.
   useEffect(() => {
     if (DEMO_MODE) return;
-    const timer = window.setInterval(() => { if (!status.isFetching) void status.refetch(); }, 5000);
+    const timer = window.setInterval(() => {
+      if (!status.isFetching) void status.refetch();
+    }, 5000);
     return () => window.clearInterval(timer);
   }, [status.refetch, status.isFetching]);
   const [selected, setSelected] = useState<Record<string, string>>({});
@@ -420,7 +426,12 @@ function IntercontinentalFailoverPanel() {
   });
   const regionAction = useMutation({
     mutationFn: ({ code, action }: { code: string; action: "STOP_REGION" | "START_REGION" }) =>
-      gateway.requestNodeAction(code, action, "FAILOVER_TEST", "Teste de failover intercontinental pelo Administrador Global"),
+      gateway.requestNodeAction(
+        code,
+        action,
+        "FAILOVER_TEST",
+        "Teste de failover intercontinental pelo Administrador Global",
+      ),
     onSuccess: async (result) => {
       setMessage(result.message);
       await queryClient.invalidateQueries({ queryKey: ["manager-node-actions"] });
@@ -438,7 +449,8 @@ function IntercontinentalFailoverPanel() {
           <h3>Failover entre continentes</h3>
           <p>
             Promove uma cópia PostgreSQL remota sincronizada e encaminha as operações da região
-            original para o continente activo. A promoção é recusada quando a réplica não está pronta.
+            original para o continente activo. A promoção é recusada quando a réplica não está
+            pronta.
           </p>
         </div>
         <Button variant="secondary" onClick={() => void status.refetch()}>
@@ -457,22 +469,42 @@ function IntercontinentalFailoverPanel() {
                 <span>{regionLabel(route.data_region.toUpperCase())}</span>
                 <Globe2 aria-hidden="true" />
               </div>
-              <strong>{route.state === "FAILOVER" ? `Activo: ${regionLabel(route.active_region.toUpperCase())}` : route.state === "RECOVERING" ? "Em recuperação" : route.state === "DRAINING" ? "A concluir operações" : "Continente original"}</strong>
-              <small>Epoch {route.epoch} · {route.db_host}/{route.db_name}</small>
+              <strong>
+                {route.state === "FAILOVER"
+                  ? `Activo: ${regionLabel(route.active_region.toUpperCase())}`
+                  : route.state === "RECOVERING"
+                    ? "Em recuperação"
+                    : route.state === "DRAINING"
+                      ? "A concluir operações"
+                      : "Continente original"}
+              </strong>
+              <small>
+                Epoch {route.epoch} · {route.db_host}/{route.db_name}
+              </small>
               {route.state === "LOCAL" ? (
                 <>
-                  <label className="field-label" htmlFor={`recovery-${route.data_region}`}>Continente de recuperação</label>
+                  <label className="field-label" htmlFor={`recovery-${route.data_region}`}>
+                    Continente de recuperação
+                  </label>
                   <Select
                     value={chosen}
-                    onValueChange={(value) => setSelected((current) => ({ ...current, [route.data_region]: value }))}
+                    onValueChange={(value) =>
+                      setSelected((current) => ({ ...current, [route.data_region]: value }))
+                    }
                   >
                     <SelectTrigger id={`recovery-${route.data_region}`}>
                       <SelectValue placeholder="Seleccionar réplica sincronizada" />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="auto">Selecção automática · melhor réplica elegível</SelectItem>
+                      <SelectItem value="auto">
+                        Selecção automática · melhor réplica elegível
+                      </SelectItem>
                       {route.candidates.map((candidate) => (
-                        <SelectItem key={candidate.region} value={candidate.region} disabled={!candidate.ready}>
+                        <SelectItem
+                          key={candidate.region}
+                          value={candidate.region}
+                          disabled={!candidate.ready}
+                        >
                           {candidate.name} · {candidate.ready ? "Réplica pronta" : candidate.reason}
                         </SelectItem>
                       ))}
@@ -484,7 +516,14 @@ function IntercontinentalFailoverPanel() {
                   </small>
                   <div className="node-action-buttons">
                     <Button
-                      disabled={DEMO_MODE || busy || !chosen || (chosen !== "auto" && !ready.some((candidate) => candidate.region === chosen)) || (chosen === "auto" && ready.length === 0)}
+                      disabled={
+                        DEMO_MODE ||
+                        busy ||
+                        !chosen ||
+                        (chosen !== "auto" &&
+                          !ready.some((candidate) => candidate.region === chosen)) ||
+                        (chosen === "auto" && ready.length === 0)
+                      }
                       onClick={() => promote.mutate({ code: route.data_region, candidate: chosen })}
                     >
                       Promover réplica
@@ -493,26 +532,55 @@ function IntercontinentalFailoverPanel() {
                 </>
               ) : route.state === "FAILOVER" ? (
                 <>
-                  <small>Os dados desta região estão alojados no continente de recuperação. A região original pode ser ligada para sincronização.</small>
-                  {!route.origin_ready && <small>Aguarde a disponibilidade da origem e a conclusão de START_REGION.</small>}
+                  <small>
+                    Os dados desta região estão alojados no continente de recuperação. A região
+                    original pode ser ligada para sincronização.
+                  </small>
+                  {!route.origin_ready && (
+                    <small>
+                      Aguarde a disponibilidade da origem e a conclusão de START_REGION.
+                    </small>
+                  )}
                   <div className="node-action-buttons">
-                    <Button variant="secondary" disabled={DEMO_MODE || busy} onClick={() => regionAction.mutate({ code: route.data_region, action: "STOP_REGION" })}>
+                    <Button
+                      variant="secondary"
+                      disabled={DEMO_MODE || busy}
+                      onClick={() =>
+                        regionAction.mutate({ code: route.data_region, action: "STOP_REGION" })
+                      }
+                    >
                       Simular falha completa da origem
                     </Button>
-                    <Button variant="secondary" disabled={DEMO_MODE || busy} onClick={() => regionAction.mutate({ code: route.data_region, action: "START_REGION" })}>
+                    <Button
+                      variant="secondary"
+                      disabled={DEMO_MODE || busy}
+                      onClick={() =>
+                        regionAction.mutate({ code: route.data_region, action: "START_REGION" })
+                      }
+                    >
                       Ligar região original
                     </Button>
-                    <Button disabled={DEMO_MODE || busy || !route.origin_ready} onClick={() => rejoin.mutate(route.data_region)}>
+                    <Button
+                      disabled={DEMO_MODE || busy || !route.origin_ready}
+                      onClick={() => rejoin.mutate(route.data_region)}
+                    >
                       Sincronizar e reintegrar
                     </Button>
                   </div>
                 </>
               ) : (
                 <>
-                  <small>As escritas estão bloqueadas até terminar a sincronização e validação.</small>
-                  <p role="status" className="field-note">{route.recovery_stage ?? "A aguardar conclusão da operação."}</p>
+                  <small>
+                    As escritas estão bloqueadas até terminar a sincronização e validação.
+                  </small>
+                  <p role="status" className="field-note">
+                    {route.recovery_stage ?? "A aguardar conclusão da operação."}
+                  </p>
                   {route.state === "RECOVERING" && !route.recovery_busy && (
-                    <Button disabled={DEMO_MODE || busy || !route.origin_ready} onClick={() => rejoin.mutate(route.data_region)}>
+                    <Button
+                      disabled={DEMO_MODE || busy || !route.origin_ready}
+                      onClick={() => rejoin.mutate(route.data_region)}
+                    >
                       Retomar sincronização e reintegração
                     </Button>
                   )}
@@ -521,10 +589,16 @@ function IntercontinentalFailoverPanel() {
               <div className="job-list">
                 {route.candidates.map((candidate) => (
                   <div className="job-row" key={candidate.region}>
-                    <span className={candidate.ready ? "agent-dot agent-dot-online" : "agent-dot"} />
+                    <span
+                      className={candidate.ready ? "agent-dot agent-dot-online" : "agent-dot"}
+                    />
                     <div className="min-w-0">
                       <strong>{candidate.name}</strong>
-                      <span>{candidate.ready ? `Pronta · ${candidate.accounts ?? 0} contas · ${candidate.ledger_entries ?? 0} movimentos` : candidate.reason}</span>
+                      <span>
+                        {candidate.ready
+                          ? `Pronta · ${candidate.accounts ?? 0} contas · ${candidate.ledger_entries ?? 0} movimentos`
+                          : candidate.reason}
+                      </span>
                     </div>
                   </div>
                 ))}
@@ -533,8 +607,16 @@ function IntercontinentalFailoverPanel() {
           );
         })}
       </div>
-      {message && <p role="status" className="form-message">{message}</p>}
-      {DEMO_MODE && <p className="field-note">O modo de demonstração está activo; acções reais de infraestrutura estão desactivadas.</p>}
+      {message && (
+        <p role="status" className="form-message">
+          {message}
+        </p>
+      )}
+      {DEMO_MODE && (
+        <p className="field-note">
+          O modo de demonstração está activo; acções reais de infraestrutura estão desactivadas.
+        </p>
+      )}
     </section>
   );
 }

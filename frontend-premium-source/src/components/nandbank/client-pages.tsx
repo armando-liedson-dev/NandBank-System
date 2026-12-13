@@ -247,14 +247,34 @@ export function ClientOverviewPage() {
   const transfers = useNandQuery(["client-transfers"], gateway.transfers, DEMO_TRANSFERS);
   const [hidden, setHidden] = useState(false);
   const accounts = profile.data?.accounts ?? [];
-  const maintenance = useQuery({ queryKey: ["regional-maintenance"], queryFn: gateway.regionalMaintenance,
-    enabled: !DEMO_MODE, refetchInterval: 4000, retry: false });
-  const affected = (maintenance.data?.regions ?? []).filter((r) => r.blocked && accounts.some((a) => a.region.toLowerCase() === r.region.toLowerCase()));
+  const maintenance = useQuery({
+    queryKey: ["regional-maintenance"],
+    queryFn: gateway.regionalMaintenance,
+    enabled: !DEMO_MODE,
+    refetchInterval: 4000,
+    retry: false,
+  });
+  const affected = (maintenance.data?.regions ?? []).filter(
+    (r) => r.blocked && accounts.some((a) => a.region.toLowerCase() === r.region.toLowerCase()),
+  );
 
   return (
     <DashboardShell mode="customer" title="Visão geral" eyebrow="Área pessoal">
       <div className="page-stack">
-        {!DEMO_MODE && affected.length > 0 && <div role="alert" className="form-message" style={{ borderLeft: "4px solid #b58b4d", padding: "12px" }}><strong>Manutenção temporária</strong><p>{affected.map((r) => regionLabel(r.region.toUpperCase())).join(", ")}: as transferências que envolvam esta região estão temporariamente indisponíveis. Os restantes continentes continuam a funcionar.</p></div>}
+        {!DEMO_MODE && affected.length > 0 && (
+          <div
+            role="alert"
+            className="form-message"
+            style={{ borderLeft: "4px solid #b58b4d", padding: "12px" }}
+          >
+            <strong>Manutenção temporária</strong>
+            <p>
+              {affected.map((r) => regionLabel(r.region.toUpperCase())).join(", ")}: as
+              transferências que envolvam esta região estão temporariamente indisponíveis. Os
+              restantes continentes continuam a funcionar.
+            </p>
+          </div>
+        )}
         <PageIntro
           title={
             profile.data
@@ -615,11 +635,18 @@ export function ClientTransferPage() {
   });
   // NB_MAINTENANCE_UI_V3: fail closed for new transfers when regional status is unknown.
   const maintenance = useQuery({
-    queryKey: ["regional-maintenance"], queryFn: gateway.regionalMaintenance,
-    enabled: !DEMO_MODE, refetchInterval: 4000, retry: false,
+    queryKey: ["regional-maintenance"],
+    queryFn: gateway.regionalMaintenance,
+    enabled: !DEMO_MODE,
+    refetchInterval: 4000,
+    retry: false,
   });
-  const involved = [source?.region, lookup.data?.region].filter(Boolean).map((r) => String(r).toLowerCase());
-  const blockedRegions = (maintenance.data?.regions ?? []).filter((r) => r.blocked && involved.includes(r.region.toLowerCase()));
+  const involved = [source?.region, lookup.data?.region]
+    .filter(Boolean)
+    .map((r) => String(r).toLowerCase());
+  const blockedRegions = (maintenance.data?.regions ?? []).filter(
+    (r) => r.blocked && involved.includes(r.region.toLowerCase()),
+  );
   const maintenanceUnknown = !DEMO_MODE && (!maintenance.data || maintenance.isError);
   const maintenanceBlocked = !DEMO_MODE && (maintenanceUnknown || blockedRegions.length > 0);
   const quote = useQuery({
@@ -661,7 +688,10 @@ export function ClientTransferPage() {
       if (!sourceId || !destinationId || !normalAmount || !quote.data)
         throw new Error("Preencha os dados e confirme a cotação antes de continuar.");
       if (DEMO_MODE) return Promise.resolve({ id: "DEMO-TX-NEW", status: "PREPARING" });
-      if (maintenanceBlocked) throw new Error("Manutenção temporária ou estado regional indisponível. Transferência bloqueada.");
+      if (maintenanceBlocked)
+        throw new Error(
+          "Manutenção temporária ou estado regional indisponível. Transferência bloqueada.",
+        );
       idempotency.current = getIdempotencyKey(
         idempotency.current ?? readTransferKey(),
         fingerprint,
@@ -818,9 +848,19 @@ export function ClientTransferPage() {
               />
             </label>
             {maintenanceBlocked && (
-              <div role="alert" className="form-message" style={{ borderLeft: "4px solid #b58b4d", padding: "12px" }}>
-                <strong>{maintenanceUnknown ? "Estado regional indisponível" : "Manutenção temporária"}</strong>
-                <p>{maintenanceUnknown ? "A aguardar confirmação do servidor. Novas transferências estão temporariamente bloqueadas." : `${blockedRegions.map((r) => regionLabel(r.region.toUpperCase())).join(", ")}: as transferências que envolvam esta região estão temporariamente indisponíveis. Tente novamente após a sincronização.`}</p>
+              <div
+                role="alert"
+                className="form-message"
+                style={{ borderLeft: "4px solid #b58b4d", padding: "12px" }}
+              >
+                <strong>
+                  {maintenanceUnknown ? "Estado regional indisponível" : "Manutenção temporária"}
+                </strong>
+                <p>
+                  {maintenanceUnknown
+                    ? "A aguardar confirmação do servidor. Novas transferências estão temporariamente bloqueadas."
+                    : `${blockedRegions.map((r) => regionLabel(r.region.toUpperCase())).join(", ")}: as transferências que envolvam esta região estão temporariamente indisponíveis. Tente novamente após a sincronização.`}
+                </p>
               </div>
             )}
             <Button
@@ -843,10 +883,10 @@ export function ClientTransferPage() {
                 : maintenanceBlocked
                   ? "Transferência temporariamente indisponível"
                   : transfer.isPending
-                  ? "A enviar pedido…"
-                  : DEMO_MODE
-                    ? "Simular transferência"
-                    : "Rever e confirmar"}
+                    ? "A enviar pedido…"
+                    : DEMO_MODE
+                      ? "Simular transferência"
+                      : "Rever e confirmar"}
               <ArrowRight aria-hidden="true" />
             </Button>
             {pendingTransfer && (
