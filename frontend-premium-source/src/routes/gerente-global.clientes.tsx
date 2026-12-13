@@ -3,6 +3,8 @@ import { CustomerManagementPage } from "@/components/nandbank/customer-managemen
 import { pageMeta } from "@/lib/nandbank/meta";
 
 export const Route = createFileRoute("/gerente-global/clientes")({
-  head: () => ({ meta: pageMeta("NandBank | Clientes", "Área protegida de gestão bancária NandBank.") }),
+  head: () => ({
+    meta: pageMeta("NandBank | Clientes", "Área protegida de gestão bancária NandBank."),
+  }),
   component: () => <CustomerManagementPage mode="global" />,
 });

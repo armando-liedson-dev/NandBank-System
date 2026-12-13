@@ -44,3 +44,9 @@ Este ficheiro organiza o projecto para uso no Codex quando o utilizador o abrir 
 - Migrações incrementais e preservação de volumes obrigatórias.
 - Executar `ferramentas/VALIDAR_NANDBANK.py`, `node tests/test_pages.cjs`, testes unitários de contrato e os testes Docker reais na máquina Windows.
 - Não afirmar testes integrados validados sem logs reais.
+
+## NandBank FINAL — isolamento da instalação anterior (2026-12-12)
+- O Compose desta entrega usa `name: nandbank-final`, imagens `nandbank-final-bank:2.0` e `nandbank-final-legacy:2.0`, e porta Windows `8444` (porta interna do Gateway continua `8443`).
+- Não alterar estes identificadores sem uma migração planeada: servem para manter os contentores e volumes da instalação antiga `globalscale` isolados.
+- O bind padrão é `127.0.0.1`; acesso LAN é activado apenas pelo script `scripts/PERMITIR_ACESSO_TELEMOVEIS.ps1` em rede privada.
+- A arquitectura actual continua com seis regiões lógicas, sete PostgreSQL e failover de aplicação. Não afirmar replicação PostgreSQL intercontinental, Patroni, etcd/Raft ou failover físico que não estejam implementados.

@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, renameSync, mkdirSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, rmSync, cpSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -18,4 +18,11 @@ const body = readFileSync(join(out, "index.html"), "utf8");
 if (!body.includes("/static/assets/") || !existsSync(join(out, "images", "nandbank-lion-logo.png"))) {
   throw new Error("Build inválido: JavaScript/CSS ou logótipo não encontrados em dist-gateway.");
 }
-console.log("OK: frontend estático para /app/ui, recursos em /static/.");
+const staticDir = join(root, "..", "frontend", "static");
+rmSync(staticDir, { recursive: true, force: true });
+cpSync(out, staticDir, { recursive: true });
+const copiedHtml = readFileSync(join(staticDir, "index.html"), "utf8");
+if (!copiedHtml.includes("/static/assets/") || !existsSync(join(staticDir, "assets"))) {
+  throw new Error("Sincronização inválida: o frontend servido pelo Docker ficou incompleto.");
+}
+console.log("OK: frontend React compilado e sincronizado em frontend/static (usado pelo Docker).");

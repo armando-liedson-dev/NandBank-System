@@ -1,6 +1,7 @@
 export function formatMoney(amount: string | number | null | undefined, currency: string): string {
   if (amount == null || amount === "") return "—";
-  const numeric = typeof amount === "number" ? amount / 100 : Number(amount.replace(/\s/g, "").replace(",", "."));
+  const numeric =
+    typeof amount === "number" ? amount / 100 : Number(amount.replace(/\s/g, "").replace(",", "."));
   if (!Number.isFinite(numeric)) return `${String(amount)} ${currency}`;
   try {
     return new Intl.NumberFormat("pt-MZ", { style: "currency", currency }).format(numeric);

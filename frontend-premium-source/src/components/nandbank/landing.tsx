@@ -46,25 +46,43 @@ const pillars = [
 
 export function LandingPage() {
   useEffect(() => {
-    if (typeof IntersectionObserver === "undefined" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const items = document.querySelectorAll<HTMLElement>(".benefit-item, .region-tile, .workflow-list li, .section-heading-row, .security-feature");
-    const observer = new IntersectionObserver((entries) => {
-      for (const entry of entries) {
-        if (entry.isIntersecting) {
-          entry.target.classList.add("reveal-visible");
-          observer.unobserve(entry.target);
+    if (
+      typeof IntersectionObserver === "undefined" ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    )
+      return;
+    const items = document.querySelectorAll<HTMLElement>(
+      ".benefit-item, .region-tile, .workflow-list li, .section-heading-row, .security-feature",
+    );
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            entry.target.classList.add("reveal-visible");
+            observer.unobserve(entry.target);
+          }
         }
-      }
-    }, { threshold: 0.08, rootMargin: "0px 0px -16px 0px" });
-    items.forEach((item) => { item.classList.add("reveal-pending"); observer.observe(item); });
-    return () => { observer.disconnect(); items.forEach((item) => item.classList.remove("reveal-pending", "reveal-visible")); };
+      },
+      { threshold: 0.08, rootMargin: "0px 0px -16px 0px" },
+    );
+    items.forEach((item) => {
+      item.classList.add("reveal-pending");
+      observer.observe(item);
+    });
+    return () => {
+      observer.disconnect();
+      items.forEach((item) => item.classList.remove("reveal-pending", "reveal-visible"));
+    };
   }, []);
-  const heroImageUrl = import.meta.env["VITE_LOCAL_ASSETS"] === "true" ? "/static/images/nandbank-hero-antonius-ferret.jpg" : heroPhoto.url;
-  const health = useNandQuery(
-    ["gateway-health"],
-    gateway.health,
-    { status: "preview", app: "NandBank", timestamp: "" },
-  );
+  const heroImageUrl =
+    import.meta.env["VITE_LOCAL_ASSETS"] === "true"
+      ? "/static/images/nandbank-hero-antonius-ferret.jpg"
+      : heroPhoto.url;
+  const health = useNandQuery(["gateway-health"], gateway.health, {
+    status: "preview",
+    app: "NandBank",
+    timestamp: "",
+  });
   const connection = health.isPending
     ? "A verificar o Gateway"
     : health.isError
@@ -81,22 +99,41 @@ export function LandingPage() {
           <div className="hero-inner">
             <div className="hero-copy">
               <p className="eyebrow eyebrow-gold">Banca digital distribuída · projecto académico</p>
-              <h1>O seu dinheiro.<br /><span>Sem fronteiras.</span></h1>
+              <h1>
+                O seu dinheiro.
+                <br />
+                <span>Sem fronteiras.</span>
+              </h1>
               <p className="hero-description">
-                Uma experiência digital para contas regionais, transferências entre moedas suportadas e gestão clara — ligada ao Gateway NandBank existente.
+                Uma experiência digital para contas regionais, transferências entre moedas
+                suportadas e gestão clara — ligada ao Gateway NandBank existente.
               </p>
               <div className="flex flex-wrap gap-3">
                 <Button asChild size="lg" className="min-h-12 px-6">
-                  <Link to="/criar-conta">Criar conta <ArrowRight aria-hidden="true" /></Link>
+                  <Link to="/criar-conta">
+                    Criar conta <ArrowRight aria-hidden="true" />
+                  </Link>
                 </Button>
-                <Button asChild size="lg" variant="outline" className="hero-outline-button min-h-12 border-primary-foreground/40 bg-transparent px-6 text-primary-foreground hover:bg-primary-foreground/10 hover:text-primary-foreground">
+                <Button
+                  asChild
+                  size="lg"
+                  variant="outline"
+                  className="hero-outline-button min-h-12 border-primary-foreground/40 bg-transparent px-6 text-primary-foreground hover:bg-primary-foreground/10 hover:text-primary-foreground"
+                >
                   <Link to="/entrar">Entrar</Link>
                 </Button>
               </div>
               <div className="hero-trust-row">
-                <span><ShieldCheck aria-hidden="true" /> Permissões por perfil</span>
-                <span><Globe2 aria-hidden="true" /> Seis regiões académicas</span>
-                <span className="gateway-indicator"><i aria-hidden="true" />{connection}</span>
+                <span>
+                  <ShieldCheck aria-hidden="true" /> Permissões por perfil
+                </span>
+                <span>
+                  <Globe2 aria-hidden="true" /> Seis regiões académicas
+                </span>
+                <span className="gateway-indicator">
+                  <i aria-hidden="true" />
+                  {connection}
+                </span>
               </div>
             </div>
             <figure className="hero-visual">
@@ -120,14 +157,20 @@ export function LandingPage() {
             <div className="benefit-intro">
               <p className="eyebrow eyebrow-ink">Vantagens NandBank</p>
               <h2>Mais clareza para cada movimento.</h2>
-              <p>Uma interface pensada para acompanhar operações distribuídas sem esconder o que ainda depende do servidor.</p>
+              <p>
+                Uma interface pensada para acompanhar operações distribuídas sem esconder o que
+                ainda depende do servidor.
+              </p>
             </div>
             <div className="benefit-list">
               {pillars.map((item) => {
                 const Icon = item.icon;
                 return (
                   <article key={item.number} className="benefit-item">
-                    <div className="benefit-item-top"><span>{item.number}</span><Icon aria-hidden="true" /></div>
+                    <div className="benefit-item-top">
+                      <span>{item.number}</span>
+                      <Icon aria-hidden="true" />
+                    </div>
                     <h3>{item.title}</h3>
                     <p>{item.text}</p>
                   </article>
@@ -141,21 +184,37 @@ export function LandingPage() {
           <div className="section-wrap network-grid">
             <div>
               <p className="eyebrow eyebrow-gold">Uma rede académica</p>
-              <h2>Seis regiões.<br /><span>Uma visão conectada.</span></h2>
+              <h2>
+                Seis regiões.
+                <br />
+                <span>Uma visão conectada.</span>
+              </h2>
               <p className="network-copy">
-                A arquitectura separa a experiência do cliente da operação dos nós regionais. Os painéis mostram apenas os dados que o Gateway autoriza e devolve.
+                A arquitectura separa a experiência do cliente da operação dos nós regionais. Os
+                painéis mostram apenas os dados que o Gateway autoriza e devolve.
               </p>
-              <Button asChild variant="outline" className="network-link-button mt-7 min-h-11 border-primary-foreground/35 bg-transparent text-primary-foreground hover:bg-primary-foreground/10 hover:text-primary-foreground">
-                <Link to="/gerente/infraestrutura">Ver infraestrutura <ArrowUpRight aria-hidden="true" /></Link>
+              <Button
+                asChild
+                variant="outline"
+                className="network-link-button mt-7 min-h-11 border-primary-foreground/35 bg-transparent text-primary-foreground hover:bg-primary-foreground/10 hover:text-primary-foreground"
+              >
+                <Link to="/gerente/infraestrutura">
+                  Ver infraestrutura <ArrowUpRight aria-hidden="true" />
+                </Link>
               </Button>
             </div>
             <div className="region-grid" aria-label="Regiões do projecto">
               {[
-                ["AF", "África"], ["EU", "Europa"], ["AS", "Ásia"],
-                ["NA", "América do Norte"], ["SA", "América do Sul"], ["OC", "Oceânia"],
+                ["AF", "África"],
+                ["EU", "Europa"],
+                ["AS", "Ásia"],
+                ["NA", "América do Norte"],
+                ["SA", "América do Sul"],
+                ["OC", "Oceânia"],
               ].map(([code, name]) => (
                 <div className="region-tile" key={code}>
-                  <span className="region-code">{code}</span><span>{name}</span>
+                  <span className="region-code">{code}</span>
+                  <span>{name}</span>
                 </div>
               ))}
             </div>
@@ -169,27 +228,65 @@ export function LandingPage() {
                 <p className="eyebrow eyebrow-ink">Como funciona</p>
                 <h2>Do acesso à operação, com contexto.</h2>
               </div>
-              <p className="section-heading-note">Cada etapa depende da resposta real do Gateway. A interface não confirma operações por conta própria.</p>
+              <p className="section-heading-note">
+                Cada etapa depende da resposta real do Gateway. A interface não confirma operações
+                por conta própria.
+              </p>
             </div>
             <ol className="workflow-list">
-              <li><span>01</span><Landmark aria-hidden="true" /><div><h3>Crie o seu acesso</h3><p>Registo validado pelo Gateway com filial suportada.</p></div></li>
-              <li><span>02</span><Wallet aria-hidden="true" /><div><h3>Consulte as suas contas</h3><p>Veja cada saldo na moeda e região correspondentes.</p></div></li>
-              <li><span>03</span><ArrowRight aria-hidden="true" /><div><h3>Confirme uma transferência</h3><p>Reveja a cotação devolvida e o resultado da operação distribuída.</p></div></li>
+              <li>
+                <span>01</span>
+                <Landmark aria-hidden="true" />
+                <div>
+                  <h3>Crie o seu acesso</h3>
+                  <p>Registo validado pelo Gateway com filial suportada.</p>
+                </div>
+              </li>
+              <li>
+                <span>02</span>
+                <Wallet aria-hidden="true" />
+                <div>
+                  <h3>Consulte as suas contas</h3>
+                  <p>Veja cada saldo na moeda e região correspondentes.</p>
+                </div>
+              </li>
+              <li>
+                <span>03</span>
+                <ArrowRight aria-hidden="true" />
+                <div>
+                  <h3>Confirme uma transferência</h3>
+                  <p>Reveja a cotação devolvida e o resultado da operação distribuída.</p>
+                </div>
+              </li>
             </ol>
           </div>
         </section>
 
         <section id="seguranca" className="security-section">
           <div className="section-wrap security-grid">
-            <div className="security-emblem"><ShieldCheck aria-hidden="true" /></div>
+            <div className="security-emblem">
+              <ShieldCheck aria-hidden="true" />
+            </div>
             <div>
               <p className="eyebrow eyebrow-gold">Segurança e transparência</p>
-              <h2>Dados reais quando ligados.<br />Estados honestos quando não.</h2>
-              <p>O NandBank é um projecto académico. As permissões, o estado da sessão e os resultados financeiros vêm do Gateway; a interface não guarda palavras-passe nem inventa disponibilidade.</p>
+              <h2>
+                Dados reais quando ligados.
+                <br />
+                Estados honestos quando não.
+              </h2>
+              <p>
+                O NandBank é um projecto académico. As permissões, o estado da sessão e os
+                resultados financeiros vêm do Gateway; a interface não guarda palavras-passe nem
+                inventa disponibilidade.
+              </p>
             </div>
             <div className="security-note">
               <span className="security-note-line" />
-              <p>Operações fictícias.<br />Sem ligação a bancos reais.</p>
+              <p>
+                Operações fictícias.
+                <br />
+                Sem ligação a bancos reais.
+              </p>
             </div>
           </div>
         </section>
@@ -201,8 +298,19 @@ export function LandingPage() {
               <h2>Uma nova forma de acompanhar a banca distribuída.</h2>
             </div>
             <div className="flex flex-wrap gap-3">
-              <Button asChild size="lg" className="min-h-12 px-6"><Link to="/criar-conta">Criar conta <ArrowRight aria-hidden="true" /></Link></Button>
-              <Button asChild size="lg" variant="outline" className="hero-outline-button min-h-12 border-primary-foreground/40 bg-transparent px-6 text-primary-foreground hover:bg-primary-foreground/10 hover:text-primary-foreground"><Link to="/entrar">Entrar</Link></Button>
+              <Button asChild size="lg" className="min-h-12 px-6">
+                <Link to="/criar-conta">
+                  Criar conta <ArrowRight aria-hidden="true" />
+                </Link>
+              </Button>
+              <Button
+                asChild
+                size="lg"
+                variant="outline"
+                className="hero-outline-button min-h-12 border-primary-foreground/40 bg-transparent px-6 text-primary-foreground hover:bg-primary-foreground/10 hover:text-primary-foreground"
+              >
+                <Link to="/entrar">Entrar</Link>
+              </Button>
             </div>
           </div>
         </section>

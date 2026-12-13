@@ -13,3 +13,11 @@ CREATE TABLE IF NOT EXISTS ledger(
     UNIQUE(operation_id,account_id)
 );
 CREATE INDEX IF NOT EXISTS idx_ledger_account ON ledger(account_id,created_at DESC);
+
+
+-- Barreira de replicação: permite provar que uma cópia recebeu todas as alterações
+-- confirmadas antes de iniciar uma promoção planeada no laboratório.
+CREATE TABLE IF NOT EXISTS replication_barriers(
+    id text PRIMARY KEY,
+    created_at timestamptz NOT NULL DEFAULT now()
+);

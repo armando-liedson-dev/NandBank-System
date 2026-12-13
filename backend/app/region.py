@@ -1,9 +1,10 @@
 """Participante regional de 2PC. Cada continente tem duas réplicas de aplicação, UMA BD própria."""
 from __future__ import annotations
-import os,uuid,ssl,logging,json
+import os,uuid,ssl,logging,json,contextvars
 from contextlib import contextmanager
 from typing import Literal
-from fastapi import FastAPI,Depends,HTTPException,Header
+from fastapi import FastAPI,Depends,HTTPException,Header,Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel,Field
 from psycopg import sql
 from psycopg.errors import UniqueViolation
@@ -14,6 +15,7 @@ logging.basicConfig(level=logging.INFO)
 REGION=os.environ['REGION']
 INSTANCE=os.getenv('INSTANCE','primary')
 DB_HOST=os.environ['DB_HOST']
+DATA_REGION=contextvars.ContextVar('nandbank_data_region',default=REGION)
 app=FastAPI(title=f'GlobalScale Participante {REGION}',docs_url=None,redoc_url=None)
 
 def system(authorization: str | None = Header(default=None)):
@@ -26,7 +28,56 @@ def system(authorization: str | None = Header(default=None)):
         raise HTTPException(403,'Servico interno apenas')
     return claims
 
-def db():return connect(DB_HOST)
+def _route_for(data_region):
+    try:
+        with connect('db-global','globalscale') as c:
+            return c.execute('SELECT data_region,active_region,db_host,db_name,epoch,state FROM region_failover_routes WHERE data_region=%s',(data_region,)).fetchone()
+    except Exception:
+        return None
+
+@app.middleware('http')
+async def intercontinental_route_context(request:Request, call_next):
+    target=(request.headers.get('X-NandBank-Data-Region') or REGION).lower()
+    if target not in ('af','eu','as','na','sa','oc'):
+        return JSONResponse(status_code=400,content={'detail':'Região de dados inválida'})
+    token=request.headers.get('Authorization','')
+    if request.headers.get('X-NandBank-Data-Region'):
+        if not token.startswith('Bearer '):
+            return JSONResponse(status_code=401,content={'detail':'Autenticação interna necessária'})
+        try:
+            claims=verify_token(token[7:])
+        except HTTPException as exc:
+            return JSONResponse(status_code=exc.status_code,content={'detail':exc.detail})
+        if claims.get('role')!='system' or claims.get('sub')!='global-coordinator':
+            return JSONResponse(status_code=403,content={'detail':'Encaminhamento intercontinental reservado ao coordenador'})
+        route=_route_for(target)
+        if not route:
+            return JSONResponse(status_code=503,content={'detail':'Controlador intercontinental indisponível'})
+        try:
+            epoch=int(request.headers.get('X-NandBank-Route-Epoch','-1'))
+        except ValueError:
+            return JSONResponse(status_code=400,content={'detail':'Epoch inválido'})
+        if epoch!=int(route['epoch']) or route['active_region']!=REGION or route['state'] not in ('LOCAL','FAILOVER','DRAINING'):
+            return JSONResponse(status_code=409,content={'detail':'Rota obsoleta ou servidor sem liderança; operação bloqueada'})
+    context_token=DATA_REGION.set(target)
+    try:
+        return await call_next(request)
+    finally:
+        DATA_REGION.reset(context_token)
+
+def db():
+    data_region=DATA_REGION.get()
+    route=_route_for(data_region)
+    if route:
+        if route['state'] not in ('LOCAL','FAILOVER','DRAINING'):
+            raise HTTPException(503,'Região em recuperação; escrita temporariamente bloqueada')
+        if route['active_region']!=REGION:
+            # Um serviço que não pertence ao continente líder não pode escrever.
+            raise HTTPException(409,'Este servidor não possui o epoch de liderança actual')
+        return connect(route['db_host'],route['db_name'])
+    if data_region!=REGION:
+        raise HTTPException(503,'Rota intercontinental ainda não inicializada')
+    return connect(DB_HOST,'globalscale')
 
 def gid(tx_id,side):
     try:uuid.UUID(tx_id)
@@ -67,10 +118,11 @@ class NormalizeCurrency(BaseModel):
 
 @app.get('/health')
 def health():
+    # Health do nó físico; não exige que este nó seja o líder dos dados da região.
     try:
-        with db() as c:c.execute('SELECT 1')
+        with connect(DB_HOST,'globalscale') as c:c.execute('SELECT 1')
         return {'ok':True,'region':REGION,'instance':INSTANCE,'database':DB_HOST}
-    except Exception:raise HTTPException(503,'Base de dados indisponível')
+    except Exception:raise HTTPException(503,'Base de dados física indisponível')
 
 @app.post('/internal/accounts')
 def create_account(a:NewAccount,_=Depends(system)):

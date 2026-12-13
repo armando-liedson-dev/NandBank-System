@@ -5,6 +5,7 @@ COPY backend/requirements.txt /tmp/requirements.txt
 RUN python -m pip install --no-cache-dir --retries 10 --timeout 240 -r /tmp/requirements.txt
 COPY backend/app/ /app/app/
 COPY infra/certgen.py /app/certgen.py
+COPY infra/sql/regional.sql /app/regional.sql
 # UI sem npm/npm registry: evita erros de build por dependência JavaScript na rede.
 COPY frontend/static/ /app/ui/
 EXPOSE 8443 9443

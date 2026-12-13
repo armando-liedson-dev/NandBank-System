@@ -2,7 +2,7 @@
 # Executar na pasta raiz do NandBank. Nao remove volumes nem credenciais.
 param([int]$Tentativas=6)
 $ErrorActionPreference='Stop'
-$raiz=Split-Path -Parent $MyInvocation.MyCommand.Path
+$raiz=Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 Set-Location -LiteralPath $raiz
 $log=Join-Path $raiz 'nandbank_arranque_diagnostico.log'
 Start-Transcript -Path $log -Force | Out-Null
@@ -38,11 +38,11 @@ try {
     if ($LASTEXITCODE -ne 0) {throw 'Falha ao consultar docker compose ps.'}
     Write-Host "`n=== Testar resposta HTTPS do Gateway ===" -ForegroundColor Cyan
     try {
-        & curl.exe -k -sS --max-time 20 -o NUL -w 'HTTP %{http_code}' https://localhost:8443/
+        & curl.exe -k -sS --max-time 20 -o NUL -w 'HTTP %{http_code}' https://localhost:8444/
         Write-Host ''
     } catch {Write-Host 'Gateway ainda nao respondeu; consulte os logs.' -ForegroundColor Yellow}
-    Write-Host "`nArranque concluido. Abra https://localhost:8443" -ForegroundColor Green
-    Write-Host 'Se os contentores nao estiverem saudaveis, execute .\TESTAR_NANDBANK.bat.'
+    Write-Host "`nArranque concluido. Abra https://localhost:8444" -ForegroundColor Green
+    Write-Host 'Se os contentores nao estiverem saudaveis, execute .\TESTAR_TUDO_WINDOWS.bat.'
 } catch {
     Write-Host "`nERRO: $($_.Exception.Message)" -ForegroundColor Red
     Write-Host "`n=== Estado e ultimos logs ===" -ForegroundColor Yellow

@@ -1,5 +1,3 @@
 @echo off
-cd /d "%~dp0"
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\INICIAR_WINDOWS.ps1" %*
-echo.
-pause
+cd /d "%~dp0.."
+call INICIAR_WINDOWS.bat

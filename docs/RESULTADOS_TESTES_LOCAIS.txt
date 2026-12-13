@@ -1,11 +1,20 @@
-NANDBANK - VALIDACAO LOCAL - 22/11/2026
+NANDBANK FINAL - AUDITORIA DO PACOTE - 12/12/2026
 
-PASSOU: 33/33 verificacoes estruturais, sintaxe Python/JS, Compose YAML.
-PASSOU: 9/9 testes de contrato FastAPI com bases/servicos substituidos por mocks.
-PASSOU: 8 cenarios de interface GitHub Pages (DOM simulado).
-PASSOU: renderizacao de landing/login/cadastro na UI do Gateway (DOM simulado).
-PASSOU: compilacao Java legado (JDK) na preparacao.
-PASSOU: HTTP local estatico, seis ficheiros devolvidos com HTTP 200.
-PENDENTE: validacao com Docker Compose no Windows, PostgreSQL real, HTTPS/mTLS integrado, 2PC extremo a extremo, agente Windows e acesso externo GitHub Pages apos push.
+PASSOU: 37/37 verificacoes estruturais.
+PASSOU: validador independente de Compose, regiões, imagens, frontend e Java.
+PASSOU: 13/13 testes de contrato FastAPI (TestClient; PostgreSQL/coordenador simulados).
+PASSOU: 6/6 testes React/Vitest.
+PASSOU: TypeScript (tsc --noEmit), sem erros.
+PASSOU: ESLint, 0 erros e 6 avisos de Fast Refresh em componentes UI partilhados.
+PASSOU: testes de interface Pages e contrato dos assets React servidos pelo Docker.
+PASSOU: compilação do serviço legado Java 21.
 
-NOTA: nao se deve apresentar os testes estaticos/contratos como prova de operacoes bancarias integradas em Docker. Executar TESTAR_TUDO_WINDOWS.bat e documentar resultados reais.
+NAO EXECUTADO NESTE AMBIENTE:
+- Docker Compose config/runtime, porque o Docker Engine não está instalado aqui.
+- PostgreSQL real, transferência 2PC integrada e smoke tests dentro do Gateway.
+- Failover real através do agente PowerShell no Windows.
+- SeaweedFS real, rede LAN e confiança de certificado no navegador.
+
+NOTA: os testes estáticos e de contrato não provam operações bancárias integradas. No Windows, executar INICIAR_WINDOWS.bat, TESTAR_TUDO_WINDOWS.bat e os testes DFS/failover, guardando os logs reais.
+
+ARQUITECTURA ACTUAL: seis regiões lógicas, doze serviços de aplicação, sete instâncias PostgreSQL. O primary e standby partilham a base regional; o failover implementado é de aplicação, não de PostgreSQL. Não afirmar replicação física intercontinental nem tolerância à perda de um centro de dados.

@@ -11,11 +11,7 @@ export async function resolveNandQuery<T>(
   return queryFn();
 }
 
-export function useNandQuery<T>(
-  key: readonly unknown[],
-  queryFn: () => Promise<T>,
-  demoData?: T,
-) {
+export function useNandQuery<T>(key: readonly unknown[], queryFn: () => Promise<T>, demoData?: T) {
   return useQuery({
     queryKey: [...key, DEMO_MODE ? "demo" : "live"],
     queryFn: () => resolveNandQuery(DEMO_MODE, demoData, queryFn),

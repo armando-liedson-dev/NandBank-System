@@ -10,6 +10,7 @@ from fastapi import FastAPI,Depends,HTTPException,Request,Query
 from fastapi.responses import FileResponse,StreamingResponse,JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel,Field
+from psycopg import sql as pgsql
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen.canvas import Canvas
 from .db import connect
@@ -137,7 +138,104 @@ def _failover_snapshot(code):
         'diagnostic':item['last_error']
     }
 
+def _get_intercontinental_route(code):
+    with connect() as c:
+        return c.execute("SELECT * FROM region_failover_routes WHERE data_region=%s",(code,)).fetchone()
+
+# NB_REJOIN_SAFE_V3
+from contextlib import contextmanager
+from functools import wraps
+_NB_RECOVERY_PROGRESS={}
+
+def _nb_maintenance_message(code):
+    return f'{REGIONS[code]["name"]}: manutenção temporária. As transferências que envolvam esta região estão temporariamente indisponíveis. Tente novamente após a sincronização.'
+
+@contextmanager
+def _nb_region_locks(codes, exclusive=False, topology=False):
+    # Two-key advisory locks are separate from the coordinator's one-key tx locks.
+    with connect() as lock:
+        fn='pg_try_advisory_lock' if exclusive else 'pg_try_advisory_lock_shared'
+        if topology:
+            if not lock.execute('SELECT pg_try_advisory_lock(71421,0) AS ok').fetchone()['ok']:
+                raise HTTPException(409,'Outra intervenção intercontinental está em curso.')
+        for code in sorted(set(codes)):
+            key=sorted(REGIONS).index(code)+1
+            if not lock.execute(f'SELECT {fn}(71421,%s) AS ok',(key,)).fetchone()['ok']:
+                raise HTTPException(503,_nb_maintenance_message(code),headers={'Retry-After':'10'})
+        yield
+        # Session locks are released when the connection closes, including on errors.
+
+def _nb_write_guard(kind):
+    def decorate(fn):
+        @wraps(fn)
+        def wrapped(*args,**kwargs):
+            v=kwargs.get('v',args[0] if args else None)
+            if kind=='transfer':
+                codes=[lookup_account(v.source_id)['region'],lookup_account(v.destination_id)['region']]
+            elif kind=='branch':
+                b=branch_details(v.branch)
+                if not b: raise HTTPException(400,'Filial inválida')
+                codes=[b['region']]
+            elif kind=='teller': codes=[lookup_account(v.account_id)['region']]
+            else: codes=list(REGIONS)
+            with _nb_region_locks(codes):
+                return fn(*args,**kwargs)
+        return wrapped
+    return decorate
+
+def regional_maintenance(user=Depends(bearer)):
+    with connect() as c:
+        rows=c.execute('SELECT data_region,state FROM region_failover_routes ORDER BY data_region').fetchall()
+    if len(rows)!=len(REGIONS): raise HTTPException(503,'Estado regional indisponível')
+    return {'regions':[{'region':r['data_region'],'state':r['state'],
+        'blocked':r['state'] not in ('LOCAL','FAILOVER')} for r in rows]}
+
+def _nb_origin_ready(code):
+    if _node_pending(code): return False
+    try:
+        with connect('db-'+code,'globalscale',connect_timeout=2) as c: c.execute('SELECT 1')
+        for instance in ('primary','standby'): probe_instance(code,instance,timeout=2)
+        return True
+    except Exception: return False
+
+def _nb_fingerprint(host,db):
+    with connect(host,db) as c:
+        c.execute("SET TIME ZONE 'UTC'")
+        if c.execute('SELECT 1 FROM pg_prepared_xacts WHERE database=current_database() LIMIT 1').fetchone():
+            raise RuntimeError('Transacções preparadas na base de dados')
+        return [c.execute(pgsql.SQL("SELECT count(*) AS n, md5(coalesce(string_agg(to_jsonb(t)::text, chr(10) ORDER BY id),'')) AS digest FROM {} t").format(pgsql.Identifier(t))).fetchone() for t in ('accounts','ledger','replication_barriers')]
+
+def _nb_drop_orphan(publisher_region,publisher_db,host_region,dbname,subname):
+    # Only the exact expected pgoutput slot, on its expected database, with no
+    # subscriber reference and no active worker, may be removed.
+    with connect('db-'+host_region,dbname) as target:
+        if target.execute('SELECT 1 FROM pg_subscription WHERE subname=%s OR subslotname=%s',(subname,subname)).fetchone():
+            raise RuntimeError('Subscrição ainda existente; slot protegido')
+    with connect('db-'+publisher_region,publisher_db) as publisher:
+        slot=publisher.execute('SELECT database,plugin,slot_type,active FROM pg_replication_slots WHERE slot_name=%s',(subname,)).fetchone()
+        if not slot: return
+        if slot['database']!=publisher_db or slot['plugin']!='pgoutput' or slot['slot_type']!='logical' or slot['active']:
+            raise RuntimeError('Slot não corresponde à recuperação ou está activo; nenhuma eliminação')
+        publisher.execute('SELECT pg_drop_replication_slot(%s)',(subname,))
+        logger.info('Slot órfão removido: %s',subname)
+
 def assert_region_writable(code):
+    try:
+        route=_get_intercontinental_route(code)
+    except Exception as exc:
+        raise HTTPException(503,'Plano de controlo intercontinental indisponível; escrita bloqueada por segurança.')
+    if not route:
+        raise HTTPException(503,'Rota regional não inicializada; escrita bloqueada por segurança.')
+    if route['state'] in ('DRAINING','RECOVERING'):
+        raise HTTPException(503,detail=_nb_maintenance_message(code),headers={'Retry-After':'10'})
+    if route and route['state']=='FAILOVER':
+        try:
+            from .db import connect as db_connect
+            with db_connect(route['db_host'],route['db_name']) as c:
+                c.execute("SELECT 1")
+            return
+        except Exception as exc:
+            raise HTTPException(503,detail=f'{REGIONS[code]["name"]}: continente de recuperação indisponível. Escritas bloqueadas por segurança ({type(exc).__name__}).',headers={'Retry-After':'10'})
     pending=_node_pending(code)
     if pending and pending['action']=='STOP_PRIMARY':
         raise HTTPException(503,detail=f'{REGIONS[code]["name"]}: manutenção em preparação. Operações temporariamente indisponíveis; aguarde o nó secundário.',headers={'Retry-After':'5'})
@@ -187,6 +285,23 @@ def _ensure_nandbank_schema():
           result text NOT NULL DEFAULT '', created_at timestamptz DEFAULT now(),
           updated_at timestamptz DEFAULT now())""")
         c.execute("CREATE INDEX IF NOT EXISTS ix_node_jobs_status ON node_control_jobs(status,created_at)")
+        c.execute("ALTER TABLE node_control_jobs DROP CONSTRAINT IF EXISTS node_control_jobs_action_check")
+        c.execute("""ALTER TABLE node_control_jobs ADD CONSTRAINT node_control_jobs_action_check
+          CHECK(action IN ('STOP_PRIMARY','START_PRIMARY','STOP_REGION','START_REGION'))""")
+        c.execute("""CREATE TABLE IF NOT EXISTS region_failover_routes(
+          data_region text PRIMARY KEY CHECK(data_region IN ('af','eu','as','na','sa','oc')),
+          active_region text NOT NULL CHECK(active_region IN ('af','eu','as','na','sa','oc')),
+          db_host text NOT NULL, db_name text NOT NULL, epoch bigint NOT NULL DEFAULT 1,
+          state text NOT NULL DEFAULT 'LOCAL' CHECK(state IN ('LOCAL','FAILOVER','DRAINING','RECOVERING')),
+          updated_at timestamptz NOT NULL DEFAULT now(), updated_by text)""")
+        c.execute("""CREATE TABLE IF NOT EXISTS intercontinental_failover_events(
+          id text PRIMARY KEY, data_region text NOT NULL, previous_region text NOT NULL,
+          active_region text NOT NULL, epoch bigint NOT NULL, action text NOT NULL,
+          actor_id text, details jsonb NOT NULL DEFAULT '{}'::jsonb, created_at timestamptz NOT NULL DEFAULT now())""")
+        for code in REGIONS:
+            c.execute("""INSERT INTO region_failover_routes(data_region,active_region,db_host,db_name,epoch,state)
+              VALUES (%s,%s,%s,'globalscale',1,'LOCAL') ON CONFLICT(data_region) DO NOTHING""",
+              (code,code,'db-'+code))
 
 
 def _node_pending(code):
@@ -424,6 +539,11 @@ def card_toggle(card_id:str,action:str,user=Depends(bearer)):
 # O agente limitado no próprio Windows executa apenas stop/start dos seis serviços aprovados.
 _NODE_REASONS={'MAINTENANCE','FAULT','SECURITY','UPGRADE','FAILOVER_TEST','OTHER'}
 _AGENT_LAST_SEEN=0.0
+_AGENT_HEARTBEAT_TIMEOUT=30.0
+
+def _agent_online():
+    return bool(_AGENT_LAST_SEEN) and time.monotonic()-_AGENT_LAST_SEEN<_AGENT_HEARTBEAT_TIMEOUT
+
 
 def _agent_authorize(x_agent_key:str|None):
     import secrets
@@ -439,17 +559,35 @@ def admin_node_actions(user=Depends(bearer)):
             rows=c.execute('SELECT * FROM node_control_jobs ORDER BY created_at DESC LIMIT 60').fetchall()
         else:
             rows=c.execute('SELECT * FROM node_control_jobs WHERE region=%s ORDER BY created_at DESC LIMIT 60',(user['region'],)).fetchall()
-    return {'agent_online':time.time()-_AGENT_LAST_SEEN<20,'jobs':rows}
+    return {'agent_online':_agent_online(),'jobs':rows}
 
 @app.post('/api/admin/nodes/{code}/action',status_code=202)
 def manage_node(code:str,v:NodeAction,user=Depends(bearer)):
     permitted(user,'regional_manager')
+    if code not in REGIONS: raise HTTPException(404,'Região inexistente')
+    with _nb_region_locks([],topology=True):
+        if v.action in ('STOP_PRIMARY','STOP_REGION'):
+            with connect() as c:
+                if c.execute("SELECT 1 FROM region_failover_routes WHERE (data_region=%s OR active_region=%s) AND state IN ('DRAINING','RECOVERING') LIMIT 1",(code,code)).fetchone():
+                    raise HTTPException(409,'Recuperação em curso; desligamento bloqueado')
+        return _nb_manage_node_locked(code,v,user)
+
+def _nb_manage_node_locked(code,v,user):
+    permitted(user,'regional_manager')
     if code not in REGIONS:raise HTTPException(404,'Região inexistente')
     if user['role']=='regional_manager' and user['region']!=code:
         raise HTTPException(403,'Fora da sua região')
-    if v.action not in ('STOP_PRIMARY','START_PRIMARY') or v.reason not in _NODE_REASONS:
+    if v.action in ('STOP_REGION','START_REGION') and user['role']!='global_manager':
+        raise HTTPException(403,'A gestão de regiões completas é exclusiva do Administrador Global')
+    if v.action=='STOP_REGION':
+        with connect() as c:
+            hosting=c.execute("SELECT data_region FROM region_failover_routes WHERE active_region=%s AND state='FAILOVER' AND data_region<>%s",(code,code)).fetchall()
+        if hosting:
+            names=', '.join(REGIONS[x['data_region']]['name'] for x in hosting)
+            raise HTTPException(409,f'Este continente está a alojar dados de: {names}. Realoque primeiro essas regiões.')
+    if v.action not in ('STOP_PRIMARY','START_PRIMARY','STOP_REGION','START_REGION') or v.reason not in _NODE_REASONS:
         raise HTTPException(400,'Acção ou motivo inválido')
-    if time.time()-_AGENT_LAST_SEEN>=20:
+    if not _agent_online():
         raise HTTPException(503,'Agente Windows não está ligado. Inicie o agente no PC servidor.')
     if v.action=='STOP_PRIMARY':
         snap=_failover_snapshot(code)
@@ -464,11 +602,18 @@ def manage_node(code:str,v:NodeAction,user=Depends(bearer)):
     audit(user['sub'],'NODE_ACTION_REQUESTED',{'id':job_id,'region':code,'action':v.action,'reason':v.reason})
     return {'id':job_id,'status':'PENDING','message':'Intervenção registada. Agente Windows irá executar a acção.'}
 
+@app.post('/api/agent/heartbeat')
+def agent_heartbeat(x_agent_key:str|None=__import__('fastapi').Header(default=None)):
+    _agent_authorize(x_agent_key)
+    global _AGENT_LAST_SEEN
+    _AGENT_LAST_SEEN=time.monotonic()
+    return {'ok':True}
+
 @app.get('/api/agent/jobs')
 def agent_jobs(x_agent_key:str|None=__import__('fastapi').Header(default=None)):
     _agent_authorize(x_agent_key)
     global _AGENT_LAST_SEEN
-    _AGENT_LAST_SEEN=time.time()
+    _AGENT_LAST_SEEN=time.monotonic()
     with connect() as c:
         rows=c.execute("""SELECT id,region,action,reason FROM node_control_jobs
             WHERE status='PENDING' ORDER BY created_at LIMIT 3""").fetchall()
@@ -481,6 +626,8 @@ class AgentResult(BaseModel):
 @app.post('/api/agent/jobs/{job_id}/result')
 def agent_result(job_id:str,v:AgentResult,x_agent_key:str|None=__import__('fastapi').Header(default=None)):
     _agent_authorize(x_agent_key)
+    global _AGENT_LAST_SEEN
+    _AGENT_LAST_SEEN=time.monotonic()
     with connect() as c:
         changed=c.execute("""UPDATE node_control_jobs SET status=%s,result=%s,updated_at=now()
           WHERE id=%s AND status IN ('PENDING','RUNNING') RETURNING region,action""",
@@ -488,6 +635,454 @@ def agent_result(job_id:str,v:AgentResult,x_agent_key:str|None=__import__('fasta
     if not changed:raise HTTPException(404,'Intervenção não encontrada ou já concluída')
     audit(None,'NODE_ACTION_RESULT',{'id':job_id,'region':changed['region'],'ok':v.ok})
     return {'ok':True}
+
+
+class IntercontinentalPromote(BaseModel):
+    candidate_region:str
+
+def _replica_status(data_region,candidate_region,*,dashboard=False):
+    dbname='globalscale' if candidate_region==data_region else f'nandbank_{data_region}'
+    subname=f'sub_{data_region}_{candidate_region}'
+    try:
+        with connect(f'db-{candidate_region}',dbname, **({'connect_timeout':2,'options':'-c statement_timeout=1500 -c lock_timeout=1000'} if dashboard else {})) as c:
+            sub=c.execute("SELECT oid,subenabled,subtwophasestate FROM pg_subscription WHERE subname=%s",(subname,)).fetchone()
+            if not sub:
+                return {'ready':False,'reason':'Subscrição lógica inexistente','database':dbname}
+            pending=c.execute("SELECT count(*) AS n FROM pg_subscription_rel WHERE srsubid=%s AND srsubstate<>'r'",(sub['oid'],)).fetchone()['n']
+            stats=c.execute("SELECT (pid IS NOT NULL) AS active,latest_end_lsn,latest_end_time FROM pg_stat_subscription WHERE subid=%s AND relid IS NULL",(sub['oid'],)).fetchone()
+            counts=c.execute("SELECT (SELECT count(*) FROM accounts) AS accounts,(SELECT count(*) FROM ledger) AS ledger,(SELECT coalesce(sum(balance_minor),0) FROM accounts) AS balances").fetchone()
+            ready=bool(sub['subenabled']) and pending==0 and sub['subtwophasestate']=='e' and bool(stats and stats['active'])
+            if dashboard:
+                ready=ready and bool(stats and stats['active'])
+            return {'ready':ready,'reason':'Réplica sincronizada' if ready else 'Sincronização incompleta ou subscrição desactivada',
+                    'database':dbname,'pending_tables':pending,'subscription_enabled':bool(sub['subenabled']),
+                    'two_phase_state':sub['subtwophasestate'],'replication_active':bool(stats['active']) if stats else False,
+                    'last_replication_at':stats['latest_end_time'].isoformat() if stats and stats['latest_end_time'] else None,
+                    'accounts':counts['accounts'],'ledger_entries':counts['ledger'],'balance_total_minor':int(counts['balances'])}
+    except Exception as exc:
+        return {'ready':False,'reason':f'BD remota indisponível: {type(exc).__name__}','database':dbname}
+
+def _ensure_active_publication(host_region,dbname,pubname):
+    with connect(f'db-{host_region}',dbname) as c:
+        if not c.execute("SELECT 1 FROM pg_publication WHERE pubname=%s",(pubname,)).fetchone():
+            c.execute(f'CREATE PUBLICATION "{pubname}" FOR ALL TABLES')
+
+def _drop_subscription(host_region,dbname,subname):
+    from psycopg.conninfo import conninfo_to_dict
+    old=None
+    with connect(f'db-{host_region}',dbname) as c:
+        old=c.execute("SELECT subslotname,subconninfo FROM pg_subscription WHERE subname=%s",(subname,)).fetchone()
+        if old:
+            c.execute(f'ALTER SUBSCRIPTION "{subname}" DISABLE')
+            c.execute(f'ALTER SUBSCRIPTION "{subname}" SET (slot_name = NONE)')
+            c.execute(f'DROP SUBSCRIPTION "{subname}"')
+    # Libertar o slot antigo quando o publisher ainda responde. Se a regiao
+    # estiver offline, o slot fica retido e sera limpo quando a origem regressar.
+    if old and old['subslotname'] and old['subconninfo']:
+        try:
+            info=conninfo_to_dict(old['subconninfo'])
+            publisher_host=info.get('host')
+            if publisher_host:
+                import psycopg
+                with psycopg.connect(host=publisher_host,port=5432,dbname='postgres',
+                    user=os.getenv('POSTGRES_USER','globalscale'),password=os.environ['PG_PASSWORD'],
+                    sslmode='verify-full',sslrootcert='/certs/ca.crt',connect_timeout=3,autocommit=True) as publisher:
+                    slot=publisher.execute("SELECT active FROM pg_replication_slots WHERE slot_name=%s",(old['subslotname'],)).fetchone()
+                    if slot and not slot[0]:
+                        publisher.execute("SELECT pg_drop_replication_slot(%s)",(old['subslotname'],))
+        except Exception as exc:
+            logger.info('Slot antigo %s sera limpo quando o publisher voltar: %s',old['subslotname'],type(exc).__name__)
+
+def _create_subscription(host_region,dbname,subname,publisher_region,publisher_db,pubname,copy_data=True):
+    from psycopg.conninfo import make_conninfo
+    conninfo=make_conninfo(host=f'db-{publisher_region}',port=5432,dbname=publisher_db,
+        user='nandbank_repl',password=os.getenv('REPLICATION_PASSWORD',os.environ['PG_PASSWORD']),sslmode='verify-full',
+        sslrootcert='/certs/ca.crt',connect_timeout=8)
+    _nb_drop_orphan(publisher_region,publisher_db,host_region,dbname,subname)
+    with connect(f'db-{host_region}',dbname) as c:
+        c.execute("TRUNCATE TABLE ledger,accounts,replication_barriers CASCADE") if copy_data else None
+        c.execute(pgsql.SQL(
+            "CREATE SUBSCRIPTION {} CONNECTION {} PUBLICATION {} WITH (copy_data={},enabled=true,two_phase=true,create_slot=true)"
+        ).format(pgsql.Identifier(subname),
+                 pgsql.Literal(conninfo),
+                 pgsql.Identifier(pubname),
+                 pgsql.SQL('true' if copy_data else 'false')))
+
+def _fanout_active_replication(data_region,active_region,active_db):
+    """Reaponta as outras cópias para o líder actual; permite um segundo failover."""
+    pubname=f'pub_{data_region}_active'
+    _ensure_active_publication(active_region,active_db,pubname)
+    results=[]
+    for target in REGIONS:
+        if target==active_region: continue
+        target_db='globalscale' if target==data_region else f'nandbank_{data_region}'
+        subname=f'sub_{data_region}_{target}'
+        try:
+            _drop_subscription(target,target_db,subname)
+            _create_subscription(target,target_db,subname,active_region,active_db,pubname,copy_data=True)
+            ready=_wait_subscription(target,target_db,subname,240)
+            results.append({'region':target,'ready':ready,'database':target_db})
+        except Exception as exc:
+            logger.warning('Não foi possível actualizar réplica %s de %s: %s',target,data_region,type(exc).__name__)
+            results.append({'region':target,'ready':False,'database':target_db,'error':type(exc).__name__})
+    return results
+
+def _wait_subscription(host_region,dbname,subname,timeout=300):
+    deadline=time.time()+timeout
+    while time.time()<deadline:
+        with connect(f'db-{host_region}',dbname) as c:
+            row=c.execute("""SELECT s.oid,s.subenabled,s.subtwophasestate,
+                (SELECT count(*) FROM pg_subscription_rel r WHERE r.srsubid=s.oid AND r.srsubstate<>'r') AS pending,
+                (SELECT count(*) FROM pg_subscription_rel r WHERE r.srsubid=s.oid) AS total,
+                EXISTS(SELECT 1 FROM pg_stat_subscription p WHERE p.subid=s.oid AND p.relid IS NULL AND p.pid IS NOT NULL) AS running
+                FROM pg_subscription s WHERE s.subname=%s""",(subname,)).fetchone()
+        if row and row['subenabled'] and row['pending']==0 and row['total']==3 and row['running'] and row['subtwophasestate']=='e':
+            return True
+        time.sleep(3)
+    return False
+
+# NB_PANEL_RESILIENCE_V1
+@app.get('/api/admin/intercontinental')
+def intercontinental_status(user=Depends(bearer)):
+    from concurrent.futures import ThreadPoolExecutor, wait
+    permitted(user,'global_manager')
+    with connect() as c:
+        routes=c.execute("SELECT * FROM region_failover_routes ORDER BY data_region").fetchall()
+    def unavailable(route, candidate, reason):
+        code=route['data_region']
+        return {'region':candidate,'name':REGIONS[candidate]['name'],'ready':False,
+                'reason':reason,'database':'globalscale' if candidate==code else f'nandbank_{code}'}
+    def inspect_host(candidate):
+        relevant=[r for r in routes if r['active_region']!=candidate]
+        if not relevant: return {}
+        try:
+            # One bounded connection per host before checking individual databases.
+            with connect(f'db-{candidate}','globalscale',connect_timeout=2,
+                         options='-c statement_timeout=1500 -c lock_timeout=1000') as c:
+                c.execute('SELECT 1')
+        except Exception as exc:
+            return {(r['data_region'],candidate):unavailable(r,candidate,'BD remota indisponivel: '+type(exc).__name__) for r in relevant}
+        found={}
+        for r in relevant:
+            code=r['data_region']
+            try:
+                state=_replica_status(code,candidate,dashboard=True)
+                found[(code,candidate)]={'region':candidate,'name':REGIONS[candidate]['name'],**state}
+            except Exception as exc:
+                found[(code,candidate)]=unavailable(r,candidate,'Verificacao indisponivel: '+type(exc).__name__)
+        return found
+    pool=ThreadPoolExecutor(max_workers=6,thread_name_prefix='nb-panel')
+    futures={pool.submit(inspect_host,c):c for c in REGIONS}
+    states={}
+    try:
+        done,pending=wait(futures,timeout=12)
+        for f in done:
+            try: states.update(f.result())
+            except Exception: logger.warning('Replica dashboard probe failed: %s',futures[f])
+        for f in pending: f.cancel()
+    finally:
+        pool.shutdown(wait=False,cancel_futures=True)
+    result=[]
+    for r in routes:
+        candidates=[states.get((r['data_region'],c),unavailable(r,c,'Verificacao sem resposta; replica nao elegivel'))
+                    for c in REGIONS if c!=r['active_region']]
+        progress=_NB_RECOVERY_PROGRESS.get(r['data_region'])
+        origin_ready=(r['state'] in ('FAILOVER','RECOVERING') and not progress and
+                      any(x['region']==r['data_region'] and 'indisponivel' not in x['reason'].lower() and 'indisponível' not in x['reason'].lower() and 'sem resposta' not in x['reason'].lower() for x in candidates)
+                      and not _node_pending(r['data_region']))
+        snap=_failover_snapshot(r['data_region'])
+        nodes_ready=snap['primary_status']=='UP' and snap['standby_status']=='UP'
+        origin_ready=origin_ready and nodes_ready
+        if r['state']=='RECOVERING' and r['active_region']==r['data_region'] and not progress:
+            origin_ready=nodes_ready and not _node_pending(r['data_region'])
+        result.append({**r,'candidates':candidates,'origin_ready':bool(origin_ready),'recovery_busy':bool(progress),
+                       'recovery_stage':progress or ('Recuperação interrompida; pode retomar após verificar a origem.' if r['state']=='RECOVERING' else None)})
+    return {'routes':result,'replication_model':'PostgreSQL logical replication; promocao bloqueada quando a replica nao esta pronta.'}
+
+@app.post('/api/admin/intercontinental/{code}/promote')
+def promote_intercontinental(code:str,v:IntercontinentalPromote,user=Depends(bearer)):
+    permitted(user,'global_manager')
+    if code not in REGIONS: raise HTTPException(404,'Região inexistente')
+    with _nb_region_locks([code],exclusive=True,topology=True):
+        with connect() as c:
+            if c.execute("SELECT 1 FROM node_control_jobs WHERE status IN ('PENDING','RUNNING') LIMIT 1").fetchone():
+                raise HTTPException(409,'Intervenção regional em curso')
+        return _nb_promote_locked(code,v,user)
+
+def _nb_promote_locked(code,v,user):
+    permitted(user,'global_manager')
+    if code not in REGIONS:
+        raise HTTPException(400,'Continente de dados inválido')
+    route=_get_intercontinental_route(code)
+    if route['state'] in ('DRAINING','RECOVERING'):
+        raise HTTPException(409,'Existe uma recuperação ou reintegração em curso')
+    if v.candidate_region=='auto':
+        candidates=[]
+        for item in REGIONS:
+            if item==route['active_region']: continue
+            with connect() as c:
+                hosted=c.execute("SELECT count(*) AS n FROM region_failover_routes WHERE active_region=%s AND state='FAILOVER' AND data_region<>%s",(item,code)).fetchone()['n']
+            if hosted>=2: continue
+            state=_replica_status(code,item)
+            if state['ready']:
+                try:
+                    probe_instance(item,'primary')
+                    candidates.append((item,state))
+                except Exception:
+                    try:
+                        probe_instance(item,'standby')
+                        candidates.append((item,state))
+                    except Exception: pass
+        if not candidates:
+            raise HTTPException(503,'Nenhuma réplica remota elegível está disponível')
+        candidate,replica=candidates[0]
+    else:
+        candidate=v.candidate_region
+        if candidate not in REGIONS or code==candidate:
+            raise HTTPException(400,'Continente de recuperação inválido')
+        replica=_replica_status(code,candidate)
+        if not replica['ready']:
+            raise HTTPException(409,'Promoção bloqueada: '+replica['reason'])
+        try:
+            probe_instance(candidate,'primary')
+        except Exception:
+            try: probe_instance(candidate,'standby')
+            except Exception: raise HTTPException(503,'O continente candidato não tem servidor aplicacional disponível')
+    if route['active_region']==candidate:
+        raise HTTPException(409,'Este continente já é o activo para os dados seleccionados')
+    # Não concentrar várias regiões falhadas no mesmo anfitrião.
+    with connect() as c:
+        hosted=c.execute("""SELECT count(*) AS n FROM region_failover_routes
+            WHERE active_region=%s AND state='FAILOVER' AND data_region<>%s""",(candidate,code)).fetchone()['n']
+    if hosted>=2:
+        raise HTTPException(409,'O continente candidato já atingiu o limite de duas regiões adicionais alojadas')
+    previous_state=route['state']
+    previous_epoch=route['epoch']
+    # Primeiro bloqueia novas escritas e invalida requests com o epoch antigo.
+    with connect() as c:
+        locked=c.execute("""UPDATE region_failover_routes SET state='DRAINING',epoch=epoch+1,updated_at=now()
+            WHERE data_region=%s AND epoch=%s RETURNING *""",(code,previous_epoch)).fetchone()
+    if not locked:
+        raise HTTPException(409,'A rota regional foi alterada por outro controlador; actualize o painel')
+    route_locked=True
+    switched=False
+    # NB_RECOVERY_PATCH_1
+    subscription_disabled=False
+    def restore_candidate_subscription():
+        if not subscription_disabled:
+            return
+        with connect() as c:
+            current=c.execute("SELECT active_region,db_host,db_name FROM region_failover_routes WHERE data_region=%s",(code,)).fetchone()
+        if not current or any(current[k]!=route[k] for k in ('active_region','db_host','db_name')):
+            raise RuntimeError('Route changed; refusing subscription rollback')
+        with connect(f'db-{candidate}',f'nandbank_{code}') as c:
+            c.execute(f'ALTER SUBSCRIPTION "sub_{code}_{candidate}" ENABLE')
+    try:
+        # Drena decisões 2PC pendentes antes de criar a barreira de replicação.
+        deadline=time.time()+35
+        pending=1
+        while time.time()<deadline:
+            with connect() as c:
+                pending=c.execute("""SELECT count(*) AS n FROM transfers
+                    WHERE (source_region=%s OR dest_region=%s)
+                    AND status NOT IN ('COMMITTED','ABORTED')""",(code,code)).fetchone()['n']
+            if pending==0: break
+            time.sleep(2)
+        if pending:
+            with connect() as c:
+                c.execute("""UPDATE region_failover_routes SET active_region=%s,db_host=%s,db_name=%s,
+                    state=%s,epoch=epoch+1,updated_at=now() WHERE data_region=%s""",
+                    (route['active_region'],route['db_host'],route['db_name'],previous_state,code))
+            raise HTTPException(409,'Failover cancelado: existem transacções 2PC pendentes. Aguarde a reconciliação.')
+        with connect() as c:
+            c.execute("UPDATE region_failover_routes SET state='RECOVERING',epoch=epoch+1,updated_at=now() WHERE data_region=%s",(code,))
+        # Barreira: se o primário ainda responde, prova que a réplica recebeu o estado
+        # até este ponto. Em falha abrupta, só se aceita uma subscrição completa e recente.
+        barrier_id=str(uuid.uuid4())
+        barrier_confirmed=False
+        try:
+            with connect(route['db_host'],route['db_name']) as source:
+                source.execute("INSERT INTO replication_barriers(id) VALUES (%s)",(barrier_id,))
+            target_db=f'nandbank_{code}'
+            deadline=time.time()+45
+            while time.time()<deadline:
+                with connect(f'db-{candidate}',target_db) as target:
+                    found=target.execute("SELECT 1 FROM replication_barriers WHERE id=%s",(barrier_id,)).fetchone()
+                if found:
+                    barrier_confirmed=True
+                    break
+                time.sleep(1)
+        except Exception as exc:
+            logger.warning('Barreira de origem indisponível durante failover de %s: %s',code,exc)
+            last=replica.get('last_replication_at')
+            if last:
+                try:
+                    age=(datetime.now(timezone.utc)-datetime.fromisoformat(last)).total_seconds()
+                    barrier_confirmed=age<=120
+                except Exception: barrier_confirmed=False
+        if not barrier_confirmed:
+            with connect() as c:
+                c.execute("""UPDATE region_failover_routes SET active_region=%s,db_host=%s,db_name=%s,
+                    state=%s,epoch=epoch+1,updated_at=now() WHERE data_region=%s""",
+                    (route['active_region'],route['db_host'],route['db_name'],previous_state,code))
+            raise HTTPException(409,'Promoção bloqueada: não foi possível provar que a réplica recebeu o último checkpoint. Verifique a replicação antes de repetir.')
+        dbname=f'nandbank_{code}'
+        subname=f'sub_{code}_{candidate}'
+        with connect(f'db-{candidate}',dbname) as c:
+            c.execute(f'ALTER SUBSCRIPTION "{subname}" DISABLE')
+            subscription_disabled=True
+            c.execute("SELECT setval(pg_get_serial_sequence('ledger','id'), COALESCE((SELECT max(id) FROM ledger),1), (SELECT count(*)>0 FROM ledger))")
+        pubname=f'pub_{code}_active'
+        _ensure_active_publication(candidate,dbname,pubname)
+        with connect(autocommit=False) as c:
+            updated=c.execute("""UPDATE region_failover_routes SET active_region=%s,db_host=%s,db_name=%s,
+                epoch=epoch+1,state='RECOVERING',updated_at=now(),updated_by=%s
+                WHERE data_region=%s RETURNING *""",(candidate,'db-'+candidate,dbname,user['sub'],code)).fetchone()
+            c.execute("""INSERT INTO intercontinental_failover_events(id,data_region,previous_region,active_region,epoch,action,actor_id,details)
+                VALUES (%s,%s,%s,%s,%s,'PROMOTE',%s,%s)""",
+                (str(uuid.uuid4()),code,route['active_region'],candidate,updated['epoch'],user['sub'],json.dumps({'replica':replica,'barrier':barrier_id,'barrier_confirmed':barrier_confirmed})))
+        switched=True
+        fanout=_fanout_active_replication(code,candidate,dbname)
+        if not any(item.get('ready') for item in fanout):
+            raise HTTPException(503,'A réplica foi promovida, mas nenhuma cópia secundária foi reconfigurada. As escritas permanecem bloqueadas em RECOVERING.')
+        with connect() as c:
+            updated=c.execute("UPDATE region_failover_routes SET state='FAILOVER',updated_at=now() WHERE data_region=%s RETURNING *",(code,)).fetchone()
+        audit(user['sub'],'INTERCONTINENTAL_PROMOTE',{'data_region':code,'active_region':candidate,'epoch':updated['epoch'],'fanout':fanout,'barrier_confirmed':barrier_confirmed})
+        return {'ok':True,'route':updated,'fanout':fanout,'barrier_confirmed':barrier_confirmed,
+                'message':f'{REGIONS[candidate]["name"]} assumiu os dados de {REGIONS[code]["name"]}.'}
+    except HTTPException:
+        if route_locked and not switched:
+            try:
+                restore_candidate_subscription()
+                with connect() as c:
+                    current=c.execute("SELECT state FROM region_failover_routes WHERE data_region=%s",(code,)).fetchone()
+                    if current and current['state'] in ('DRAINING','RECOVERING'):
+                        c.execute("""UPDATE region_failover_routes SET active_region=%s,db_host=%s,db_name=%s,
+                            state=%s,epoch=epoch+1,updated_at=now() WHERE data_region=%s""",
+                            (route['active_region'],route['db_host'],route['db_name'],previous_state,code))
+            except Exception: pass
+        raise
+    except Exception as exc:
+        logger.error('Falha na promoção intercontinental: %s',type(exc).__name__)
+        if route_locked and not switched:
+            try:
+                restore_candidate_subscription()
+                with connect() as c:
+                    c.execute("""UPDATE region_failover_routes SET active_region=%s,db_host=%s,db_name=%s,
+                        state=%s,epoch=epoch+1,updated_at=now() WHERE data_region=%s""",
+                        (route['active_region'],route['db_host'],route['db_name'],previous_state,code))
+            except Exception: pass
+        raise HTTPException(503,f'Promoção não concluída: {type(exc).__name__}')
+
+@app.post('/api/admin/intercontinental/{code}/rejoin')
+def rejoin_intercontinental(code:str,user=Depends(bearer)):
+    permitted(user,'global_manager')
+    if code not in REGIONS: raise HTTPException(404,'Região inexistente')
+    with _nb_region_locks([code],exclusive=True,topology=True):
+        route=_get_intercontinental_route(code)
+        if route['state'] not in ('FAILOVER','RECOVERING'):
+            raise HTTPException(409,'A região não está em failover ou recuperação')
+        if not _nb_origin_ready(code):
+            raise HTTPException(409,'Aguarde a base original, os dois nós e a conclusão de START_REGION.')
+        with connect() as c:
+            if c.execute("SELECT 1 FROM node_control_jobs WHERE status IN ('PENDING','RUNNING') LIMIT 1").fetchone():
+                raise HTTPException(409,'Aguarde a conclusão das intervenções de infraestrutura.')
+        _NB_RECOVERY_PROGRESS[code]='A concluir transacções pendentes'
+        try:
+            return _nb_rejoin_locked(code,route,user)
+        except HTTPException:
+            raise
+        except Exception as exc:
+            # Do not leak connection strings or replication passwords.
+            logger.error('Reintegração %s interrompida: %s',code,type(exc).__name__)
+            raise HTTPException(503,'Reintegração interrompida. Dados protegidos; verifique a origem e retome a recuperação. ('+type(exc).__name__+')')
+        finally:
+            _NB_RECOVERY_PROGRESS.pop(code,None)
+
+def _nb_rejoin_locked(code,route,user):
+    active=route['active_region']; active_db=route['db_name']; original_db='globalscale'
+    if active==code:
+        # Only resume a previously committed REJOIN switch, never a failed promotion.
+        with connect() as c:
+            event=c.execute("SELECT previous_region FROM intercontinental_failover_events WHERE data_region=%s AND epoch=%s AND action='REJOIN'",(code,route['epoch'])).fetchone()
+        if not event or route['state']!='RECOVERING':
+            raise HTTPException(409,'Rota original sem evento de reintegração correspondente; diagnóstico necessário.')
+        previous=event['previous_region']
+    else:
+        previous=active
+        if route['state']=='FAILOVER':
+            with connect() as c:
+                c.execute("UPDATE region_failover_routes SET state='DRAINING',epoch=epoch+1,updated_at=now() WHERE data_region=%s",(code,))
+        deadline=time.monotonic()+45
+        while True:
+            with connect() as c:
+                pending=c.execute("SELECT count(*) AS n FROM transfers WHERE (source_region=%s OR dest_region=%s) AND status NOT IN ('COMMITTED','ABORTED')",(code,code)).fetchone()['n']
+                operations=c.execute("SELECT count(*) AS n FROM operation_registry o JOIN account_registry a ON a.id=o.account_id WHERE a.region=%s AND o.status<>'COMMITTED'",(code,)).fetchone()['n']
+            if not pending and not operations: break
+            if time.monotonic()>=deadline or route['state']=='RECOVERING':
+                if route['state']=='FAILOVER':
+                    with connect() as c: c.execute("UPDATE region_failover_routes SET state='FAILOVER',epoch=epoch+1,updated_at=now() WHERE data_region=%s",(code,))
+                raise HTTPException(409,'Existem operações pendentes; reintegração não autorizada.')
+            time.sleep(2)
+        if route['state']=='FAILOVER':
+            with connect() as c: c.execute("UPDATE region_failover_routes SET state='RECOVERING',epoch=epoch+1,updated_at=now() WHERE data_region=%s",(code,))
+        _NB_RECOVERY_PROGRESS[code]='A copiar dados do continente activo para a origem'
+        pubname=f'pub_{code}_active'; subname=f'sub_{code}_{code}'
+        source=_nb_fingerprint('db-'+active,active_db)
+        _nb_fingerprint('db-'+code,original_db) # reject prepared transactions on target
+        _ensure_active_publication(active,active_db,pubname)
+        from psycopg.conninfo import conninfo_to_dict
+        with connect('db-'+code,original_db) as c:
+            existing=c.execute('SELECT subenabled,subconninfo,subslotname,subpublications FROM pg_subscription WHERE subname=%s',(subname,)).fetchone()
+        matches=False
+        if existing:
+            info=conninfo_to_dict(existing['subconninfo'])
+            matches=existing['subenabled'] and info.get('host')=='db-'+active and info.get('dbname')==active_db and existing['subslotname']==subname and pubname in existing['subpublications']
+        if not matches:
+            _drop_subscription(code,original_db,subname)
+            _create_subscription(code,original_db,subname,active,active_db,pubname,copy_data=True)
+        if not _wait_subscription(code,original_db,subname,300):
+            raise HTTPException(504,'Sincronização ainda incompleta. Retome a recuperação quando a origem estiver pronta.')
+        _NB_RECOVERY_PROGRESS[code]='A validar contas, movimentos e barreiras de replicação'
+        deadline=time.monotonic()+60
+        while _nb_fingerprint('db-'+code,original_db)!=source:
+            if time.monotonic()>=deadline: raise HTTPException(409,'Dados de retorno ainda divergentes; liderança não alterada.')
+            time.sleep(2)
+        if _nb_fingerprint('db-'+active,active_db)!=source:
+            raise HTTPException(409,'Dados da origem activa mudaram durante a recuperação; liderança não alterada.')
+        _drop_subscription(code,original_db,subname)
+        if _nb_fingerprint('db-'+code,original_db)!=source:
+            raise HTTPException(409,'Validação final da origem falhou; liderança não alterada.')
+        with connect('db-'+code,original_db) as c:
+            c.execute("SELECT setval(pg_get_serial_sequence('ledger','id'), COALESCE((SELECT max(id) FROM ledger),1), (SELECT count(*)>0 FROM ledger))")
+        # Atomic route + event, still write-fenced.
+        with connect(autocommit=False) as c:
+            updated=c.execute("""UPDATE region_failover_routes SET active_region=%s,db_host=%s,db_name='globalscale',
+                epoch=epoch+1,state='RECOVERING',updated_at=now(),updated_by=%s WHERE data_region=%s AND active_region=%s AND state='RECOVERING' RETURNING *""",(code,'db-'+code,user['sub'],code,active)).fetchone()
+            if not updated: raise HTTPException(409,'Rota alterada durante a recuperação')
+            c.execute("""INSERT INTO intercontinental_failover_events(id,data_region,previous_region,active_region,epoch,action,actor_id)
+                VALUES (%s,%s,%s,%s,%s,'REJOIN',%s)""",(str(uuid.uuid4()),code,active,code,updated['epoch'],user['sub']))
+    _NB_RECOVERY_PROGRESS[code]='A reconstruir e validar as cinco réplicas remotas'
+    source=_nb_fingerprint('db-'+code,original_db)
+    fanout=_fanout_active_replication(code,code,original_db)
+    for item in fanout:
+        if item.get('ready'):
+            try: item['ready']=_nb_fingerprint('db-'+item['region'],item['database'])==source
+            except Exception: item['ready']=False
+    if not any(item.get('ready') for item in fanout):
+        raise HTTPException(503,'Nenhuma réplica remota validada; escritas permanecem bloqueadas. Retome a recuperação.')
+    # If all hosts are operational, require all five copies before reopening writes.
+    all_online=all(_failover_snapshot(r)['service_available'] for r in REGIONS)
+    if all_online and not all(item.get('ready') for item in fanout):
+        raise HTTPException(503,'Nem todas as cinco réplicas foram validadas. Retome a recuperação.')
+    with connect() as c:
+        updated=c.execute("UPDATE region_failover_routes SET state='LOCAL',updated_at=now() WHERE data_region=%s AND active_region=%s AND state='RECOVERING' RETURNING *",(code,code)).fetchone()
+    if not updated: raise HTTPException(409,'Rota alterada durante a validação')
+    audit(user['sub'],'INTERCONTINENTAL_REJOIN',{'data_region':code,'previous_active':previous,'epoch':updated['epoch'],'fanout':fanout})
+    return {'ok':True,'route':updated,'fanout':fanout,'message':f'{REGIONS[code]["name"]} foi sincronizada e voltou a ser activa. Réplicas validadas: {sum(bool(x.get("ready")) for x in fanout)}/5.'}
+
+
+app.get('/api/maintenance/regions')(regional_maintenance)
 
 @app.get('/api/health')
 def health():return {'status':'ok','app':'NandBank','timestamp':datetime.now(timezone.utc).isoformat()}
@@ -505,6 +1100,7 @@ def failover_status(user=Depends(bearer)):
     return [_failover_snapshot(code) for code in allowed]
 
 @app.post('/api/auth/register')
+@_nb_write_guard('branch')
 def register(v:Register):
     b=branch_details(v.branch)
     if not b:raise HTTPException(400,'Filial inválida')
@@ -532,6 +1128,7 @@ def register(v:Register):
     return {'ok':True,'account_id':acc_id,'user_id':user_id,'message':'Conta criada com saldo inicial zero'}
 
 @app.post('/api/accounts')
+@_nb_write_guard('branch')
 def additional_account(v:AdditionalAccount,user=Depends(bearer)):
     if user['role']!='client':raise HTTPException(403,'Apenas clientes criam contas pessoais')
     b=branch_details(v.branch)
@@ -644,6 +1241,7 @@ def fx_quote(source:str,destination:str,amount:str):
     return rate_quote(source,destination,cents(amount))
 
 @app.post('/api/transfers')
+@_nb_write_guard('transfer')
 def transfer(v:Transfer,user=Depends(bearer)):
     if user['role']!='client':raise HTTPException(403,'Transferências pessoais exigem titular autenticado')
     a=lookup_account(v.source_id);b=lookup_account(v.destination_id)
@@ -699,6 +1297,7 @@ def teller_deposit(v:TellerOperation,user=Depends(bearer)):
 def teller_withdraw(v:TellerOperation,user=Depends(bearer)):
     return teller_execute(v,user,'WITHDRAW')
 
+@_nb_write_guard('teller')
 def teller_execute(v,user,operation):
     permitted(user,'teller','branch_manager','regional_manager')
     a=lookup_account(v.account_id);guard_account(user,a,True)
@@ -847,6 +1446,7 @@ class CustomerPermanentDelete(BaseModel):
     confirmation_email:str=Field(min_length=5,max_length=180)
 
 @app.post('/api/admin/customers/{customer_id}/permanent-delete')
+@_nb_write_guard('all')
 def delete_empty_customer(customer_id:str,v:CustomerPermanentDelete,user=Depends(bearer)):
     # Remocao fisica restrita ao gerente global e a contas SEM historico.
     # Clientes com depositos, transferencias ou saldo so podem ser arquivados.
@@ -893,6 +1493,7 @@ def delete_empty_customer(customer_id:str,v:CustomerPermanentDelete,user=Depends
     return {'ok':True,'deleted':True,'customer_id':customer_id}
 
 @app.post('/api/admin/accounts/normalize-currencies')
+@_nb_write_guard('all')
 def normalize_account_currencies(user=Depends(bearer)):
     if user['role']!='global_manager':
         raise HTTPException(403,'A normalização de moedas exige o Gerente Global')
