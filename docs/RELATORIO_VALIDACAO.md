@@ -1,47 +1,54 @@
-# NandBank — Relatório técnico de validação
+# NandBank FINAL — Relatório de auditoria e validação do pacote
 
-Data de preparação: **22 de Novembro de 2026**.
+Data da preparação: **12 de Dezembro de 2026**.
 
-## Resultado real neste ambiente de preparação
+## 1. Testes executados neste ambiente
 
-| Verificação | Resultado | Como foi executada |
+| Verificação | Resultado | Observação |
 |---|---|---|
-| Ficheiros essenciais, recursos Pages e segurança do pacote | **PASSOU** | `python VALIDAR_NANDBANK.py` — 33/33 |
-| Sintaxe Python (backend e certificados) | **PASSOU** | `ast.parse` de todos os módulos |
-| Sintaxe JavaScript do frontend Docker | **PASSOU** | `node --check frontend/static/app.js` |
-| Sintaxe JavaScript do GitHub Pages | **PASSOU** | `node --check pages/demo.js` |
-| Compilação do Java legado (JDK existente) | **PASSOU** | `javac --add-modules jdk.httpserver ... LegacyServer.java` |
-| Estrutura YAML do Compose | **PASSOU** | PyYAML: seis regiões, 12 aplicações, 7 DB e auxiliares |
-| Contrato FastAPI sem base de dados real | **PASSOU** | `python -m unittest discover -s tests -p 'test_backend_contract.py' -v` — 9/9 |
-| Navegação e cenários da demo Pages com DOM falso | **PASSOU** | `node tests/test_pages.cjs` — 8 verificações |
-| Renderização do frontend Docker sem API | **PASSOU** | `node tests/test_live_frontend.cjs` — landing, login, cadastro |
-| Servidor HTTP estático local para Pages | **PASSOU** | GET de `index.html`, JS, 3 CSS e logo: 6 respostas HTTP 200 |
-| Docker Compose `config --quiet` | **NÃO EXECUTADO AQUI** | O motor Docker não está instalado neste ambiente |
-| Arranque de todos os serviços no Docker Desktop Windows | **NÃO EXECUTADO AQUI** | Depende do PC do utilizador |
-| Teste real 2PC, ACID, câmbio, PDF e idempotência | **NÃO EXECUTADO NESTA VERSÃO** | Automatizado em `TESTAR_TUDO_WINDOWS.bat` / `app.smoke` |
-| Emissão/aprovação/congelamento em PostgreSQL real | **NÃO EXECUTADO NESTA VERSÃO** | Automatizado em `app.nandbank_smoke` |
-| Gerente a desligar/ligar contentor via agente Windows | **NÃO EXECUTADO NESTA VERSÃO** | Validar manualmente na máquina Windows |
-| Acesso de dois telemóveis em rede LAN e certificado HTTPS | **NÃO EXECUTADO NESTA VERSÃO** | Verificar na rede real |
-| Publicação efectiva no GitHub Pages | **NÃO EXECUTADO AQUI** | Depende de criar/enviar o repositório e activar GitHub Pages |
-| Perfil DFS/NFS no Docker Desktop | **NÃO EXECUTADO AQUI** | Configuração opcional dependente de WSL2 |
+| Validador estrutural | **37/37 PASSOU** | Estrutura, regiões, bases, imagens, porta e frontend |
+| Validador independente | **PASSOU** | Compose YAML, AST Python, assets React, Java e scripts |
+| Testes da demonstração Pages | **PASSOU** | Landing, acesso demo, cliente, cartões, transferências, failover e recuperação |
+| Contrato do frontend servido pelo Docker | **PASSOU** | HTML, JS, CSS, React root, rotas e operações |
+| Testes de contrato FastAPI | **13/13 PASSOU** | TestClient com DB/coordenador simulados; não usa PostgreSQL real |
+| Testes React/Vitest | **6/6 PASSOU** | Regras, idempotência, estados 2PC e routing |
+| TypeScript | **PASSOU** | `tsc --noEmit` sem erros |
+| ESLint | **PASSOU COM AVISOS** | 0 erros; 6 avisos `react-refresh/only-export-components` em componentes UI partilhados |
+| Compilação Java 21 | **PASSOU** | `javac` compilou `LegacyServer.java` |
+| Build React de produção neste Linux | **NÃO REGERADO** | Os node_modules recebidos eram da plataforma Windows; o pacote já contém o bundle estático React compilado e executável |
+| Docker Compose runtime | **NÃO EXECUTADO** | O ambiente de auditoria não tem Docker Engine |
+| Integração PostgreSQL real | **NÃO EXECUTADO** | Exige Docker Desktop no Windows |
+| Transferência 2PC real | **NÃO EXECUTADO** | O teste integrado está disponível em `TESTAR_TUDO_WINDOWS.bat` |
+| Failover via agente Windows | **NÃO EXECUTADO** | Exige Docker Desktop e PowerShell no PC do utilizador |
+| SeaweedFS real | **NÃO EXECUTADO** | Exige executar a extensão Fases 4/5 |
 
-## O que **não** significa «PASSOU»
+## 2. Alterações feitas no pacote
 
-Verificar Python/JS/YAML/Java não demonstra que todos os contentores, certificados e fluxos distribuídos arrancam em conjunto. O fluxo real, a rede Windows, os alarmes e os saldos devem ser observados no PC de demonstração. Nenhuma captura de execução Docker foi fabricada.
+1. Isolado o projecto Docker como `nandbank-final`.
+2. Criadas tags próprias `nandbank-final-bank:2.0` e `nandbank-final-legacy:2.0`.
+3. Separada a porta Windows `8444` da porta interna `8443` e da instalação antiga.
+4. Definido bind local `127.0.0.1` por defeito; acesso LAN é opt-in.
+5. Reduzido `max_connections` dos PostgreSQL de 85 para 40 para controlar consumo de recursos de laboratório.
+6. Actualizado o agente Windows para ler `GATEWAY_PORT` do `.env`.
+7. Corrigidos wrappers antigos na pasta `ferramentas` e o caminho do validador independente.
+8. Adicionado script para confiar na CA local apenas no perfil Windows actual.
+9. Corrigida a tarefa de build React para sincronizar os assets compilados com `frontend/static`, que é o conteúdo realmente copiado para a imagem Docker.
+10. Melhoradas as verificações CI, lint e TypeScript.
+11. Removidos do pacote os segredos locais, backups privados, `.git`, `node_modules` e ficheiros de estado do agente.
 
-## Como concluir a validação no Windows
+## 3. O que estes testes não provam
 
-1. Iniciar o Docker Desktop.
-2. Executar `INICIAR_NANDBANK.bat` numa pasta sem segredos versionados.
-3. Confirmar `docker compose ps`, a saúde das sete DB e acesso `https://localhost:8443`.
-4. Executar `TESTAR_TUDO_WINDOWS.bat` e guardar **o terminal completo**.
-5. Entrar no frontend, solicitar um cartão e aprovar como gerente regional.
-6. Seleccionar um motivo e solicitar a paragem do nó principal através do painel; verificar o agente Windows, aviso aos clientes, standby e recuperação.
-7. Realizar uma transferência entre Maputo e Lisboa e confirmar moedas, comissão e PDF.
-8. Executar `DEMO_FAILOVER_WINDOWS.bat` para o teste histórico automatizado, se ainda desejado.
-9. Publicar no GitHub, activar Pages, abrir a URL pública num dispositivo fora da rede e verificar que só mostra a demonstração estática.
-10. Testar DFS/NFS separadamente antes de afirmar o requisito cumprido.
+Os testes unitários, de contrato e estruturais não provam o funcionamento conjunto dos contentores. Não provam replicação PostgreSQL intercontinental, tolerância à perda de um centro de dados, RPO zero ou failover de base de dados. A arquitectura executável continua a ter seis regiões lógicas, sete PostgreSQL e failover de aplicação sobre a mesma base regional.
 
-## Integridade e preservação
+## 4. Validação obrigatória no PC Windows
 
-As migrações de `virtual_cards` e `node_control_jobs` usam `CREATE TABLE IF NOT EXISTS`. Não exigem apagar os volumes existentes. Os emails `@globalscale.local` originais são mantidos por compatibilidade, enquanto os novos emails NandBank são criados com a mesma palavra-passe de papel. O projecto Docker Compose continua identificado tecnicamente como `globalscale` para não alterar acidentalmente o nome dos volumes de instalações anteriores.
+1. Extrair para uma pasta nova, sem substituir a versão antiga.
+2. Iniciar Docker Desktop e executar `INICIAR_WINDOWS.bat`.
+3. Confirmar `docker compose ps` e `https://localhost:8444`.
+4. Executar `CONFIAR_CA_WINDOWS.bat` e reabrir o browser.
+5. Executar `TESTAR_TUDO_WINDOWS.bat` e guardar o resultado completo.
+6. Executar a extensão DFS e os seus testes.
+7. Simular a falha de um `primary` pelo painel ou script e confirmar o `standby`.
+8. Confirmar que os dados antigos continuam intactos na instalação `globalscale`.
+
+**Não eliminar volumes PostgreSQL durante a validação.**

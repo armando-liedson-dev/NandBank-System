@@ -1,290 +1,191 @@
 <div align="center">
 
-<img src="pages/lion-mark.png" alt="NandBank — símbolo do leão" width="105" />
+<img src="pages/lion-mark.png" alt="NandBank" width="105" />
 
 # NandBank
 
 ### Banco digital distribuído · Seis continentes. Uma rede.
 
-**Uma plataforma bancária académica que demonstra transacções entre regiões, alta disponibilidade de aplicação, controlo de nós e armazenamento distribuído de ficheiros.**
+**Protótipo académico de banca distribuída com transacções 2PC, replicação lógica intercontinental, failover controlado e reintegração regional.**
 
-[![Python](https://img.shields.io/badge/Backend-Python%20%7C%20FastAPI-009688?style=for-the-badge&logo=python&logoColor=white)](https://fastapi.tiangolo.com/)
+[![Python](https://img.shields.io/badge/Backend-FastAPI-009688?style=for-the-badge&logo=python&logoColor=white)](https://fastapi.tiangolo.com/)
 [![React](https://img.shields.io/badge/Frontend-React%20%7C%20TypeScript-149eca?style=for-the-badge&logo=react&logoColor=white)](https://react.dev/)
-[![PostgreSQL](https://img.shields.io/badge/Base%20de%20dados-PostgreSQL-336791?style=for-the-badge&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
+[![PostgreSQL](https://img.shields.io/badge/Database-PostgreSQL%2016-336791?style=for-the-badge&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 [![Docker](https://img.shields.io/badge/Infraestrutura-Docker-2496ed?style=for-the-badge&logo=docker&logoColor=white)](https://www.docker.com/)
-[![SeaweedFS](https://img.shields.io/badge/Ficheiros-SeaweedFS-2b846b?style=for-the-badge)](https://github.com/seaweedfs/seaweedfs)
 
-**Projecto académico · Sistemas Distribuídos e Paralelos · ISUTC · 2026**
+**ISUTC · Sistemas Distribuídos e Paralelos · 2026**
 
-[Visão geral](#-visão-geral) · [Funcionalidades](#-funcionalidades) · [Arquitectura](#-arquitectura-do-sistema) · [Instalação](#-executar-localmente) · [Testes](#-testes-e-evidências) · [Documentação](#-documentação)
+[Arquitectura](#arquitectura) · [Instalação](#instalação) · [Testes](#testes-e-evidências) · [Limitações](#limitações)
 
 </div>
 
----
-
 > [!IMPORTANT]
-> O **NandBank é um protótipo académico**. Todas as contas, moedas, saldos, cartões e operações são fictícios. **Não movimenta dinheiro real**, não presta serviços financeiros e não deve ser utilizado como sistema bancário de produção.
+> Sistema académico. As contas, cartões, moedas e operações são fictícios. Não movimenta dinheiro real nem constitui um serviço financeiro de produção.
 
-## 🌍 Visão geral
+## Visão geral
 
-O NandBank simula uma instituição financeira com presença em **seis continentes**. Cada região dispõe de uma instância principal (*primary*) e de uma instância de reserva (*standby*), encaminhadas pelo **HAProxy**. As operações bancárias são coordenadas por serviços **FastAPI**, com persistência em bases **PostgreSQL** regionais e global.
+O NandBank simula seis regiões bancárias: África (AF), Europa (EU), Ásia (AS), América do Norte (NA), América do Sul (SA) e Oceânia (OC). Cada região dispõe de dois serviços aplicacionais, uma base de dados regional e cinco cópias lógicas noutros continentes. O plano de controlo global mantém identidades, registos de contas, diário de transacções, rotas e auditoria.
 
-O projecto foi desenvolvido para demonstrar, na prática, **distribuição geográfica de serviços, transacções 2PC, idempotência, autenticação, failover de aplicação, interoperabilidade e transferência de ficheiros**.
+| Ambiente | Acesso |
+|---|---|
+| Protótipo funcional (Docker Desktop) | https://localhost:8444 |
+| Demonstração estática | [GitHub Pages](https://armando-liedson-dev.github.io/NandBank-System/) |
+| Código oficial | [main](https://github.com/armando-liedson-dev/NandBank-System/tree/main) |
 
-### O que funciona em cada ambiente?
+O GitHub Pages é uma simulação visual autónoma em JavaScript; não executa PostgreSQL, 2PC, replicação ou comandos Docker. O acesso funcional está limitado a localhost por defeito.
 
-| Ambiente | Endereço | Finalidade |
-|:--|:--|:--|
-| **Aplicação real do protótipo** | `https://localhost:8443` | Interface ligada ao Gateway, bases de dados e serviços Docker no Windows |
-| **Telemóveis na rede local** | `https://IP_DO_PC:8443` | Acesso à mesma aplicação, sujeito à rede e aos certificados de laboratório |
-| **GitHub Pages** | [Publicação estática](https://armando-liedson-dev.github.io/NandBank-System/) | Demonstração visual independente; **não executa transacções reais do protótipo** |
-| **Código-fonte** | [GitHub — branch main](https://github.com/armando-liedson-dev/NandBank-System/tree/main) | Código, configurações, testes e documentação |
-
-> [!NOTE]
-> A ligação acima do GitHub Pages corresponde ao endereço convencional do repositório; a sua disponibilidade depende da publicação ter sido activada no GitHub. O Pages disponibiliza apenas ficheiros estáticos. Para demonstrar PostgreSQL, 2PC, failover e SeaweedFS é necessário executar o sistema localmente.
-
-### GitHub Pages — o que é possível experimentar
-
-A pasta [`pages/`](pages/) contém HTML, CSS, JavaScript e recursos gráficos autónomos. A demonstração permite explorar a landing page, escolher perfis fictícios de cliente e gerente, consultar contas e saldos de exemplo, simular transferências com câmbio e comissão, consultar movimentos, alterar o estado de cartões e simular a falha e recuperação de nós no painel de infraestrutura. As alterações ocorrem no estado JavaScript da sessão, sem base de dados, autenticação real, TLS interno, 2PC ou controlo de contentores. Recarregar a página reinicia os dados de exemplo.
-
-A publicação utiliza **GitHub Actions**: `.github/workflows/pages.yml` valida os recursos, empacota exclusivamente `pages/` e publica o artefacto no ambiente `github-pages`. Em Settings → Pages, a origem deve ser **GitHub Actions**. O primeiro workflow após o merge falhou porque Pages não estava configurado; a publicação só está confirmada quando o workflow terminar com sucesso e o endereço abrir.
-
-## ✨ Funcionalidades
+## Funcionalidades
 
 | Área | Implementação |
-|:--|:--|
-| 🌐 **Rede continental** | África, Europa, Ásia, América do Norte, América do Sul e Oceânia |
-| 🔀 **Disponibilidade** | 12 serviços regionais: 6 *primary* + 6 *standby*, com encaminhamento HAProxy |
-| 🗃️ **Persistência** | 7 bases PostgreSQL: 6 regionais e 1 global |
-| 💸 **Operações bancárias** | Depósitos, levantamentos, transferências locais e inter-regionais fictícias |
-| 🔐 **Transacções distribuídas** | Coordenação **Two-Phase Commit (2PC)** e idempotência |
-| 💱 **Câmbio** | Moedas e taxas académicas, com gestão autorizada |
-| 👥 **Controlo de acessos** | Autenticação JWT RS256 e perfis de cliente, balcão e gerência |
-| 💳 **Cartões digitais** | Pedido, aprovação, recusa e congelamento de cartões fictícios |
-| 🧾 **Comprovativos** | Exportação PDF de transferências confirmadas |
-| 🖥️ **Gestão de nós** | Desligar e ligar serviços principais pela interface, através do agente Windows autorizado |
-| 📂 **Sistema distribuído de ficheiros** | Armazenamento SeaweedFS e agentes regionais auxiliares |
-| 🔄 **Transferência de ficheiros** | Envio e leitura entre regiões com validação de integridade **SHA-256** |
-| 📋 **Auditoria** | Exportação de relatórios da base PostgreSQL global para o SeaweedFS |
+|---|---|
+| Banca | Contas, depósitos, levantamentos, transferências, câmbio, cartões académicos e comprovativos |
+| Aplicação | React/TypeScript, FastAPI, HAProxy, 6 pares primary/standby |
+| Dados | PostgreSQL 16, 7 instâncias, 30 subscrições lógicas intercontinentais |
+| Transacções | Two-Phase Commit (2PC), diário de decisões, idempotência |
+| Recuperação | Promoção manual ou selecção automática de candidato, rotas com epoch, barreira de sincronização |
+| Reintegração | Verificação de origem, drenagem, recuperação de subscrições, comparação de dados e reconstrução de réplicas |
+| Manutenção | Notificação ao cliente, bloqueio de operações nas regiões em recuperação e desbloqueio após reintegração |
+| Gestão | Administrador global, gerência regional, filial, balcão, cliente; agente Windows para controlo de nós e regiões |
+| Segurança | JWT RS256, permissões, TLS/mTLS, HMAC e palavras-passe protegidas |
+| Interoperabilidade | Serviço legado Java 21, troca de mensagens JSON |
+| DFS (extensão) | SeaweedFS, agentes regionais, exportação de auditoria e verificação SHA-256 |
 
-## 🧩 Arquitectura do sistema
+## Arquitectura
 
 ```mermaid
 flowchart TB
-    U[Clientes e gestores] --> F[Frontend React / TypeScript]
-    F -->|HTTPS| G[Gateway FastAPI]
-    G -->|Encaminhamento| H[HAProxy]
-    H --> AF[África: primary / standby]
-    H --> EU[Europa: primary / standby]
-    H --> AS[Ásia: primary / standby]
-    H --> NA[América do Norte: primary / standby]
-    H --> SA[América do Sul: primary / standby]
-    H --> OC[Oceânia: primary / standby]
-    G --> C[Coordenação transaccional / 2PC]
+    U[Clientes e gestores] -->|HTTPS| G[Gateway FastAPI]
+    G --> C[Coordenador 2PC e controlador de rotas]
     C --> DB0[(PostgreSQL global)]
-    AF & EU & AS & NA & SA & OC --> DBR[(6 PostgreSQL regionais)]
-    G -. integração .-> J[Serviço legado Java]
-    W[Agente Windows] -->|ordens autorizadas| H
+    C --> H[HAProxy e serviços regionais]
+    H --> A[AF: primary / standby]
+    H --> E[EU: primary / standby]
+    H --> X[AS: primary / standby]
+    H --> N[NA: primary / standby]
+    H --> S[SA: primary / standby]
+    H --> O[OC: primary / standby]
+    A & E & X & N & S & O --> D[(6 clusters PostgreSQL regionais)]
+    D --> R[30 subscrições lógicas entre clusters]
+    C -->|JSON / mTLS / HMAC| J[Legado Java 21]
+    G -->|Ordens autorizadas| W[Agente Windows / Docker]
 ```
 
-**Armazenamento de ficheiros (Fases 4 e 5):**
+Cada cluster regional aloja a base original `globalscale` e cinco bases `nandbank_<regiao>`. Existem 36 bases de dados regionais lógicas (6 originais e 30 cópias), distribuídas por seis contentores PostgreSQL, mais a instância global. Não são 36 servidores físicos. A replicação lógica é assíncrona; o plano de controlo mantém a região activa e o epoch para encaminhar os pedidos para o continente responsável pelos dados.
+
+### Recuperação intercontinental
 
 ```mermaid
 flowchart LR
-    A[Agente AF] --> S[(SeaweedFS)]
-    E[Agente EU] --> S
-    X[Agente AS] --> S
-    N[Agente NA] --> S
-    M[Agente SA] --> S
-    O[Agente OC] --> S
-    P[(PostgreSQL global)] -->|leitura de auditoria| R[Exportador]
-    R --> S
-    S --> V[Leitura e verificação SHA-256]
+    L[LOCAL] --> D[DRAINING]
+    D --> R[RECOVERING]
+    R --> F[FAILOVER]
+    F --> D2[DRAINING]
+    D2 --> R2[RECOVERING]
+    R2 --> L
 ```
 
-> [!WARNING]
-> **Limites técnicos:** o NFS previsto no perfil `dfs` não iniciou no Docker Desktop devido à ausência do módulo NFS no kernel e foi parado. O SeaweedFS é a alternativa DFS em execução; não deve ser apresentado como NFS. o *primary* e o *standby* de cada continente partilham a mesma base PostgreSQL; o failover é **de aplicação**, não de base de dados. A infraestrutura é executada num único computador. As transferências de ficheiros ocorrem entre **agentes auxiliares regionais**, não directamente entre os processos bancários. Ainda não foi demonstrada tolerância à perda de um servidor de armazenamento.
+- `LOCAL`: operações na região original.
+- `DRAINING`: bloquear novas escritas e concluir operações pendentes.
+- `RECOVERING`: sincronizar e validar dados; escritas afectadas temporariamente bloqueadas.
+- `FAILOVER`: continente alternativo assume as operações da região lógica.
 
-### 🛠️ Tecnologias
+O administrador pode seleccionar um candidato elegível ou pedir a selecção automática. A promoção planeada valida uma barreira de replicação quando a origem está acessível. A reintegração verifica a disponibilidade da origem, as subscrições, as operações pendentes e a igualdade dos dados antes de reabrir as escritas. O mecanismo inclui tratamento de slots de replicação órfãos e possibilidade de retomar uma recuperação interrompida.
 
-| Camada | Tecnologias |
-|:--|:--|
-| Interface real | React, TypeScript, Vite |
-| Serviços bancários | Python, FastAPI |
-| Persistência | PostgreSQL |
-| Transacções | ACID local, Two-Phase Commit, idempotência |
-| Encaminhamento | HAProxy |
-| Contentorização | Docker Desktop, Docker Compose |
-| DFS e transferência | SeaweedFS, agentes Python, SHA-256 |
-| Integração com legado | Java 21, HTTPS/mTLS, HMAC |
-| Segurança | TLS, JWT RS256, perfis e permissões |
-| Qualidade e automatização | Testes Python/Node.js, GitHub Actions |
+## Instalação
 
-## 🗂️ Organização do projecto
-
-A estrutura mantém os caminhos consumidos pelo Docker Compose, scripts Windows e pipelines de CI:
-
-```text
-NandBank/
-├── .github/workflows/             # Testes automáticos e publicação Pages
-├── backend/                       # API, Gateway, regiões, 2PC e segurança
-├── docs/                          # Arquitectura, defesa e documentação técnica
-├── fases45/                       # Agentes regionais e exportação de auditoria
-├── ferramentas/                   # Validadores e utilitários existentes
-├── frontend/                      # Assets servidos pela aplicação Docker
-├── frontend-premium-source/       # Código-fonte React / TypeScript
-├── infra/                         # SQL, certificados, HAProxy e Java legado
-├── pages/                         # Site demonstrativo estático
-├── scripts/                       # Arranque, agente Windows e testes
-├── tests/                         # Testes e contratos
-├── .env.example                    # Referência de configuração (sem segredos)
-├── docker-compose.yml             # Serviços bancários principais
-├── docker-compose.fases45.yml     # Extensão SeaweedFS
-├── INSTALAR_E_TESTAR_FASES_4_E_5.ps1
-├── INICIAR_WINDOWS.bat            # Inicialização no Windows
-├── INICIAR_NANDBANK.bat           # Inicialização com reconstrução
-├── TESTAR_TUDO_WINDOWS.bat        # Validação integrada
-└── README.md
-```
-
-Os directórios de correções antigas, backups e versões visuais históricas **não são necessários para executar o sistema** e não precisam de aparecer na raiz pública do repositório.
-
-## 🚀 Executar localmente
-
-### Pré-requisitos
-
-**Windows 10/11**, **Docker Desktop** com motor Linux/WSL2, **Git** e recursos suficientes para executar os contentores. O primeiro arranque requer Internet para obter as imagens. A execução de todos os serviços exige memória considerável; recomenda-se um computador com pelo menos **12–16 GB de RAM** disponíveis no sistema.
-
-### 1. Obter a branch main
+Pré-requisitos: Windows 10/11, Git, Docker Desktop com motor Linux/WSL2 e recursos suficientes. Node.js é necessário para reconstruir o frontend; os assets compilados também são versionados. Recomenda-se espaço livre suficiente para imagens, volumes e WAL.
 
 ```powershell
 git clone --branch main https://github.com/armando-liedson-dev/NandBank-System.git
 cd NandBank-System
-```
-
-### 2. Iniciar a aplicação bancária
-
-Abre o **Docker Desktop** e confirma que o motor está activo. Depois, na pasta do projecto:
-
-```powershell
 .\INICIAR_WINDOWS.bat
 ```
 
-O instalador inicial prepara o ambiente local, gera credenciais de laboratório e inicia os serviços. Depois de concluído, abre:
+O instalador prepara `.env` e `.credentials` localmente. A configuração utiliza o projecto Compose `nandbank-final` e a porta `8444`. O bootstrap `replication-init` prepara as subscrições lógicas antes do Gateway. A primeira inicialização pode demorar vários minutos.
 
-**https://localhost:8443**
-
-> [!CAUTION]
-> As palavras-passe geradas localmente são guardadas em `.credentials` e as configurações sensíveis em `.env`. **Não publiques, fotografes nem envies esses ficheiros para o GitHub.** Para consultar as credenciais na tua própria máquina, usa `Get-Content .credentials`.
-
-### 3. Iniciar / verificar as Fases 4 e 5
-
-O instalador adicional deve permanecer na **raiz** porque utiliza caminhos relativos ao Docker Compose e à pasta `fases45/`.
+Se necessário, confiar na CA de laboratório na máquina autorizada:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\INSTALAR_E_TESTAR_FASES_4_E_5.ps1 -Modo Estado
+.\CONFIAR_CA_WINDOWS.bat
 ```
 
-Se for uma instalação nova em que a extensão ainda não foi activada:
+Abrir https://localhost:8444. Consultar as credenciais apenas localmente (`Get-Content .credentials`). Para configurar o arranque automático do agente Windows, utilizar `INSTALAR_AGENTE_AUTOMATICO.ps1` conforme as permissões do utilizador. Não expor a aplicação directamente à Internet.
+
+> [!NOTE]
+> A instalação limpa a partir desta revisão e a uniformização de todas as imagens Docker ainda precisam de validação integrada. Não substituir a instalação funcional da defesa por uma instalação nova sem backup.
+
+### Extensão DFS
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\INSTALAR_E_TESTAR_FASES_4_E_5.ps1 -Modo InstalarETestar
 ```
 
-Para repetir os ensaios de integridade:
+A extensão SeaweedFS inclui master, filer, volumes, agentes regionais e exportador de auditoria. Os seis percursos de ficheiros foram validados em Novembro com SHA-256; o ensaio não foi repetido nesta revisão. O perfil NFS não funcionou no kernel Docker Desktop utilizado.
 
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\INSTALAR_E_TESTAR_FASES_4_E_5.ps1 -Modo Testar
-```
+### Demonstração pela interface
 
-### 4. Utilização no telemóvel
+1. Administrador Global → Infraestrutura: verificar as cinco réplicas elegíveis de cada região.
+2. Promover África para Europa enquanto a origem está acessível; confirmar a rota alternativa.
+3. Simular falha completa da origem pelo painel; o agente pára os dois serviços e a base de dados original.
+4. Realizar transferências académicas e confirmar os saldos e o histórico.
+5. Ligar a região original; aguardar a disponibilidade dos serviços.
+6. Sincronizar e reintegrar; confirmar `LOCAL`, réplicas e saldos. Durante a recuperação, verificar o aviso de manutenção e o isolamento das regiões não afectadas.
 
-Os dispositivos devem estar na **mesma rede local privada**. Usa `https://IP_REAL_DO_PC:8443`. Certificados auto-assinados de laboratório precisam de ser reconhecidos nos dispositivos de teste autorizados; não se deve desactivar TLS nem abrir a aplicação directamente à Internet.
+## Testes e evidências
 
-### 5. Gestão de falhas pela interface
+**Validação local de 13/12/2026:** 30/30 réplicas verificadas, sete instâncias PostgreSQL saudáveis, doze nós regionais operacionais, Gateway HTTP 200 e agente Windows ligado após a recuperação da América do Sul.
 
-Acede ao painel de **Nós continentais** com um perfil autorizado. Solicita o desligamento do nó principal de uma região e acompanha a activação do *standby*. Quando terminares o ensaio, solicita a reposição do principal **pela própria interface**.
+| Nº | Ensaio | Resultado registado |
+|---|---|---|
+| 01 | Disponibilidade das 30 réplicas | Aprovado |
+| 02 | Promoção intercontinental | Aprovado |
+| 03 | Falha completa de África após promoção | Aprovado |
+| 04 | Transferência interna na região afectada | Aprovado |
+| 05 | Transferência de outra região para África afectada | Parcial: cenário específico Ásia → África não demonstrado |
+| 06 | Transferência da região afectada para outra região | Aprovado |
+| 07 | Consistência dos saldos e histórico | Aprovado nos ensaios efectuados |
+| 08 | Selecção automática de candidato, iniciada pelo administrador | Aprovado |
+| 09 | Falha simultânea de África e América do Sul | Aprovado; ambas servidas pela Europa |
+| 10 | Recuperação e reintegração | Aprovado; comparação de dados e 30/30 réplicas |
+| 11 | Aviso de manutenção, bloqueio regional e desbloqueio | Aprovado segundo confirmação do utilizador na interface |
 
-Durante a transição pode existir indisponibilidade temporária (aproximadamente um minuto nos testes anteriores). Antes de repetir uma transferência, confirma se houve uma operação pendente, evitando duplicações.
-
-## 🧪 Testes e evidências
-
-| Verificação | Evidência disponível |
-|:--|:--|
-| Contratos e validação estrutural | Testes e ferramentas do repositório |
-| Transferências bancárias fictícias | Testes de integração e demonstração Windows |
-| Failover da aplicação | Ensaio pelo painel de nós com agente Windows |
-| Transferência de ficheiros | **6 de 6** percursos regionais aprovados no ensaio registado |
-| Integridade | SHA-256 confirmado nos seis percursos |
-| Auditoria | Relatório da base global exportado para SeaweedFS |
-
-**Percursos de ficheiros validados:** `AF → EU → AS → NA → SA → OC → AF`.
-
-**Testes gerais:**
+No ensaio de falha simultânea, uma transferência de 1 000 MZN de África para América do Sul foi confirmada com crédito de 15,69 USD. Após a reintegração, os saldos e movimentos anteriores foram preservados. A comparação de dados da América do Sul com o snapshot anterior à recuperação e a verificação das 30 subscrições terminaram com sucesso. Os resultados dizem respeito a falhas controladas no laboratório; não demonstram ausência de perda de dados em qualquer falha possível.
 
 ```powershell
 python .\ferramentas\VALIDAR_NANDBANK.py
-.\TESTAR_TUDO_WINDOWS.bat
+docker compose -p nandbank-final config --quiet
+docker compose -p nandbank-final ps
 ```
 
-**Estado dos serviços:**
+Os workflows GitHub Actions verificam código, contratos, frontend, compilação Java e Compose; o Pages publica exclusivamente `pages/`. Os testes de contrato com stubs não substituem ensaios reais de integração.
 
-```powershell
-docker compose ps
-docker compose -f docker-compose.yml -f docker-compose.fases45.yml ps
-```
+## Segurança e limitações
 
-> [!TIP]
-> Os ensaios das Fases 4 e 5 gravam evidências na pasta local `.private-backups/`, excluída do Git. O estado verde do CI não substitui testes reais de Docker, rede ou failover.
+- A replicação é assíncrona: não se garante RPO zero numa falha abrupta. A promoção planeada utiliza uma barreira quando a origem está disponível.
+- A promoção totalmente autónoma sem intervenção humana e a persistência após reinício desta revisão ainda não foram demonstradas.
+- Os seis continentes são lógicos e executam num único computador; o plano de controlo global não possui redundância física independente.
+- Não se comprovou cifragem integral dos dados em repouso nem tolerância à perda de um servidor DFS. A rotação de credenciais de laboratório e a uniformização das imagens regionais permanecem tarefas de validação final.
+- Não publicar `.env`, `.credentials`, certificados, chaves, dumps, logs ou backups. Nunca executar `docker compose down -v` ou eliminar volumes durante a preparação da defesa.
 
-### Estado de validação em 24/11/2026
+## Organização e documentação
 
-- 12 serviços bancários, gateway, HAProxy, serviço legado, 6 agentes DFS, master, filer, 2 volumes e exportador em execução; 7 PostgreSQL com estado `healthy`.
-- Ensaio de transferência de 40 EUR da Europa para África: interface confirmou a operação, com débito de 40,40 EUR e crédito de 2 804,40 MZN. O estado de manutenção também foi apresentado no ensaio de intervenção; a captura não demonstra sozinha o nó activo no instante exacto do compromisso.
-- Verificações GitHub Actions de código aprovadas no PR e no push para `main`; estas verificações não equivalem a um teste de integração completo.
-- NFS indisponível no ambiente Windows; nenhuma prova de perda de servidor DFS ou de failover de PostgreSQL. A confirmação da publicação Pages depende do novo deployment.
+| Caminho | Finalidade |
+|---|---|
+| `backend/` | Gateway, serviços regionais, 2PC, segurança e replicação |
+| `frontend-premium-source/` | Código React/TypeScript |
+| `frontend/static/` | Interface compilada servida pelo Gateway |
+| `infra/` | PostgreSQL, certificados, HAProxy e Java |
+| `fases45/` | Agentes DFS e exportação de auditoria |
+| `scripts/` | Arranque, agente Windows e testes |
+| `pages/` | Demonstração estática |
+| `tests/`, `ferramentas/` | Testes e validadores |
+| [Cenário B](docs/CENARIO_B.md) | Arquitectura e recuperação intercontinental actualizadas |
+| [DFS](docs/DFS.md) | Extensão de armazenamento distribuído |
+| [Documentação](docs/) | Guias e registos históricos; documentos anteriores a Dezembro podem descrever a arquitectura anterior |
 
-## 🔐 Segurança e consistência
+## Contexto académico
 
-Adoptámos autenticação JWT, controlo de permissões, TLS/mTLS, comandos administrativos autorizados e chaves de idempotência. As transacções inter-regionais utilizam coordenação 2PC, permitindo decisões duráveis, embora possam existir estados temporariamente pendentes perante falhas.
-
-A infraestrutura de demonstração tem limitações próprias de um laboratório académico: não disponibiliza redundância física entre máquinas, não valida uma replicação autónoma de PostgreSQL e não possui certificação bancária. O acesso administrativo e o controlo de nós devem permanecer restritos ao ambiente autorizado.
-
-**Para preservar os dados:** nunca executes `docker compose down -v` ou `docker volume rm` durante a preparação ou a defesa. Não elimines `.env`, `.credentials` nem os volumes PostgreSQL.
-
-## 📚 Documentação
-
-| Documento | Conteúdo |
-|:--|:--|
-| [Arquitectura](docs/ARQUITETURA.md) | Organização e comunicação entre componentes |
-| [DFS](docs/DFS.md) | Abordagem de armazenamento distribuído e limitações |
-| [Parte 2 — Integração](docs/PARTE2_INTEGRACAO.md) | Integração das partes do projecto |
-| [Guia de defesa](docs/GUIA_DEFESA_NANDBANK.md) | Percurso de apresentação ao docente |
-| [Testes e defesa](docs/TESTES_E_DEFESA.md) | Validação e demonstração |
-| [Relatório de validação](docs/RELATORIO_VALIDACAO.md) | Estado das verificações documentadas |
-| [Relatório de correcções](docs/RELATORIO_CORRECOES_2026-11-23.md) | Alterações introduzidas |
-| [Organização do repositório](docs/ORGANIZACAO_REPOSITORIO.md) | Regras de estrutura, manutenção e versionamento |
-
-## 🎓 Contexto académico
-
-O **NandBank** foi desenvolvido no âmbito da unidade curricular de **Sistemas Distribuídos e Paralelos (SDP)** do **Instituto Superior de Transportes e Comunicações (ISUTC)**, em Moçambique, no ano de 2026.
-
-O projecto reúne conceitos de comunicação entre serviços, distribuição geográfica, disponibilidade, consistência transaccional, interoperabilidade, segurança e armazenamento de ficheiros.
-
-**Branch oficial:** [`main`](https://github.com/armando-liedson-dev/NandBank-System/tree/main). A implementação de `Parte2` foi integrada pelo [Pull Request #1](https://github.com/armando-liedson-dev/NandBank-System/pull/1), em 24 de Novembro de 2026. A branch de desenvolvimento permanece preservada.
-
-### Créditos e utilização
-
-A interface e os recursos visuais pertencem ao contexto académico do projecto. A fotografia utilizada na landing page é atribuída à sua [fonte original no Unsplash](https://unsplash.com/photos/young-woman-smiling-while-holding-phone-and-credit-card-BKq_7oEvFN4) e está sujeita à [licença Unsplash](https://unsplash.com/license). A identidade gráfica deve ter os seus direitos verificados antes de qualquer exploração comercial.
+Projecto desenvolvido no Instituto Superior de Transportes e Comunicações (ISUTC), Moçambique, no âmbito de Sistemas Distribuídos e Paralelos, 2026. A fotografia da landing page tem como [fonte original o Unsplash](https://unsplash.com/photos/young-woman-smiling-while-holding-phone-and-credit-card-BKq_7oEvFN4), sujeita à respectiva licença. A identidade gráfica deve ter os seus direitos verificados antes de utilização comercial.
 
 ---
-
-<div align="center">
-
-### NandBank
-
-**Seis continentes. Uma rede. Transacções distribuídas.**
-
-*Projecto académico · ISUTC · Moçambique · 2026*
-
-</div>
+<div align="center"><strong>NandBank · Seis continentes. Uma rede.</strong></div>

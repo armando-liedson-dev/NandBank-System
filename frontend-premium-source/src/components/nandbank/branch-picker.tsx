@@ -32,7 +32,9 @@ export function GatewayBranchPicker({
         disabled={disabled || DEMO_MODE || !loaded}
       >
         <SelectTrigger className="min-h-11" aria-label="Seleccionar filial">
-          <SelectValue placeholder={config.isPending ? "A carregar filiais..." : "Seleccione a filial"} />
+          <SelectValue
+            placeholder={config.isPending ? "A carregar filiais..." : "Seleccione a filial"}
+          />
         </SelectTrigger>
         <SelectContent>
           {regions.map((region) => (
@@ -56,7 +58,9 @@ export function GatewayBranchPicker({
         </p>
       )}
       {!config.isPending && !config.isError && !loaded && !DEMO_MODE && (
-        <p role="status" className="field-note">Nenhuma filial foi disponibilizada pelo Gateway.</p>
+        <p role="status" className="field-note">
+          Nenhuma filial foi disponibilizada pelo Gateway.
+        </p>
       )}
     </div>
   );

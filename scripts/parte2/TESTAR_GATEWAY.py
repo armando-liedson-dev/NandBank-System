@@ -3,7 +3,7 @@
 Exemplos:
   py -3 scripts/parte2/TESTAR_GATEWAY.py --insecure-local
   py -3 scripts/parte2/TESTAR_GATEWAY.py --insecure-local --email admin@nandbank.local
-  py -3 scripts/parte2/TESTAR_GATEWAY.py --base https://banco.interno:8443 --email cliente@exemplo.com
+  py -3 scripts/parte2/TESTAR_GATEWAY.py --base https://banco.interno:8444 --email cliente@exemplo.com
 Use --insecure-local APENAS em https://localhost/127.0.0.1 com CA auto-assinada de laboratório.
 """
 from __future__ import annotations
@@ -62,7 +62,7 @@ class Probe:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--base', default='https://localhost:8443')
+    ap.add_argument('--base', default='https://localhost:8444')
     ap.add_argument('--insecure-local', action='store_true')
     ap.add_argument('--email', help='Email academico; a palavra-passe e pedida sem eco no terminal')
     args = ap.parse_args()

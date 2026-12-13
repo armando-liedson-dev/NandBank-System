@@ -7,6 +7,7 @@ import type {
   GatewayMe,
   GatewayNode,
   GatewayNodeActions,
+  GatewayIntercontinentalStatus,
   GatewayQuote,
   GatewayRole,
   GatewayStats,
@@ -71,13 +72,15 @@ function messageFromPayload(payload: unknown): string | null {
 }
 
 function statusMessage(status: number, detail: string | null): string {
-  if (status === 406) return "Servidor indisponível. Esta pré-visualização não está ligada ao Gateway FastAPI.";
+  if (status === 406)
+    return "Servidor indisponível. Esta pré-visualização não está ligada ao Gateway FastAPI.";
   if (status === 401) return "A sessão terminou. Entre novamente para continuar.";
   if (status === 403) return detail ?? "O seu perfil não tem autorização para esta operação.";
   if (status === 404) return detail ?? "A informação pedida não foi encontrada.";
   if (status === 409) return detail ?? "Esta operação já existe ou precisa de ser revista.";
   if (status === 422 || status === 400) return detail ?? "Verifique os dados preenchidos.";
-  if (status === 503) return detail ?? "O servidor bancário ou um serviço regional está indisponível.";
+  if (status === 503)
+    return detail ?? "O servidor bancário ou um serviço regional está indisponível.";
   if (status >= 500) return "O servidor não conseguiu concluir o pedido.";
   return detail ?? "Não foi possível concluir o pedido.";
 }
@@ -109,7 +112,10 @@ async function request<T>(path: string, init: RequestInit = {}, timeoutMs = 30_0
     }
     if (!response.ok) {
       if (response.status === 401) clearExpiredSession();
-      throw new GatewayError(response.status, statusMessage(response.status, messageFromPayload(payload)));
+      throw new GatewayError(
+        response.status,
+        statusMessage(response.status, messageFromPayload(payload)),
+      );
     }
     return payload as T;
   } catch (error) {
@@ -130,7 +136,11 @@ async function requestBlob(path: string): Promise<Blob> {
   const token = getAccessToken();
   if (token) headers.set("Authorization", `Bearer ${token}`);
   try {
-    const response = await fetch(endpoint(path), { headers, signal: controller.signal, cache: "no-store" });
+    const response = await fetch(endpoint(path), {
+      headers,
+      signal: controller.signal,
+      cache: "no-store",
+    });
     if (!response.ok) {
       let payload: unknown = null;
       try {
@@ -139,7 +149,10 @@ async function requestBlob(path: string): Promise<Blob> {
         payload = null;
       }
       if (response.status === 401) clearExpiredSession();
-      throw new GatewayError(response.status, statusMessage(response.status, messageFromPayload(payload)));
+      throw new GatewayError(
+        response.status,
+        statusMessage(response.status, messageFromPayload(payload)),
+      );
     }
     return await response.blob();
   } catch (error) {
@@ -175,9 +188,13 @@ export const gateway = {
   createAccount: (branch: string) =>
     post<{ ok: boolean; account_id: string; balance_minor: number }>("/api/accounts", { branch }),
   lookupAccount: (id: string) =>
-    get<{ account_id: string; beneficiary: string; region: string; branch: string; currency: string }>(
-      `/api/accounts/lookup/${encodeURIComponent(id)}`,
-    ),
+    get<{
+      account_id: string;
+      beneficiary: string;
+      region: string;
+      branch: string;
+      currency: string;
+    }>(`/api/accounts/lookup/${encodeURIComponent(id)}`),
   account: (id: string) => get<Record<string, unknown>>(`/api/accounts/${encodeURIComponent(id)}`),
   accountDetails: (id: string) =>
     get<Record<string, unknown>>(`/api/accounts/${encodeURIComponent(id)}/details`),
@@ -190,49 +207,99 @@ export const gateway = {
     amount: string;
     idempotency_key: string;
     note?: string;
-  }) => request<GatewayTransfer & { quote?: GatewayQuote }>("/api/transfers", { method: "POST", body: JSON.stringify(input) }, 45_000),
+  }) =>
+    request<GatewayTransfer & { quote?: GatewayQuote }>(
+      "/api/transfers",
+      { method: "POST", body: JSON.stringify(input) },
+      45_000,
+    ),
   quote: (source: string, destination: string, amount: string) => {
     const query = new URLSearchParams({ source, destination, amount });
     return get<GatewayQuote>(`/api/fx/quote?${query.toString()}`);
   },
-  fxRates: () => get<Array<{ currency: string; units_per_eur: string; source: string; updated_at: string }>>("/api/fx/rates"),
+  fxRates: () =>
+    get<Array<{ currency: string; units_per_eur: string; source: string; updated_at: string }>>(
+      "/api/fx/rates",
+    ),
   cards: () => get<GatewayCard[]>("/api/cards"),
   requestCard: (account_id: string) =>
     post<{ id: string; status: string; message: string }>("/api/cards/request", { account_id }),
   setCardState: (id: string, action: "freeze" | "unfreeze") =>
-    request<{ ok: boolean; status: string }>(`/api/cards/${encodeURIComponent(id)}/${action}`, { method: "POST" }),
+    request<{ ok: boolean; status: string }>(`/api/cards/${encodeURIComponent(id)}/${action}`, {
+      method: "POST",
+    }),
   adminStats: () => get<GatewayStats>("/api/admin/stats"),
   nodes: () => get<GatewayNode[]>("/api/admin/nodes"),
   failover: () => get<GatewayNode[]>("/api/failover/status"),
   operations: () => get<unknown[]>("/api/admin/operations"),
   adminAccounts: () => get<unknown[]>("/api/admin/accounts"),
   customers: () => get<GatewayCustomer[]>("/api/admin/customers"),
-  customerActivity: (id: string) => get<GatewayCustomerActivity>(`/api/admin/customers/${encodeURIComponent(id)}/activity`),
+  customerActivity: (id: string) =>
+    get<GatewayCustomerActivity>(`/api/admin/customers/${encodeURIComponent(id)}/activity`),
   updateCustomer: (id: string, name: string, email: string) =>
-    request<{ ok: boolean; customer_id: string }>(`/api/admin/customers/${encodeURIComponent(id)}`, {
-      method: "PATCH", body: JSON.stringify({ name, email }),
-    }),
-  setCustomerStatus: (id: string, status: "ACTIVE" | "SUSPENDED" | "SUSPECT" | "EXPIRED", reason: string) =>
-    request<{ ok: boolean; status: string; message: string }>(`/api/admin/customers/${encodeURIComponent(id)}/status`, {
-      method: "PATCH", body: JSON.stringify({ status, reason }),
-    }),
+    request<{ ok: boolean; customer_id: string }>(
+      `/api/admin/customers/${encodeURIComponent(id)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ name, email }),
+      },
+    ),
+  setCustomerStatus: (
+    id: string,
+    status: "ACTIVE" | "SUSPENDED" | "SUSPECT" | "EXPIRED",
+    reason: string,
+  ) =>
+    request<{ ok: boolean; status: string; message: string }>(
+      `/api/admin/customers/${encodeURIComponent(id)}/status`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ status, reason }),
+      },
+    ),
   permanentlyDeleteEmptyCustomer: (id: string, confirmation_email: string) =>
-    request<{ ok: boolean; deleted: boolean; customer_id: string }>(`/api/admin/customers/${encodeURIComponent(id)}/permanent-delete`, {
-      method: "POST", body: JSON.stringify({ confirmation_email }),
-    }, 40_000),
+    request<{ ok: boolean; deleted: boolean; customer_id: string }>(
+      `/api/admin/customers/${encodeURIComponent(id)}/permanent-delete`,
+      {
+        method: "POST",
+        body: JSON.stringify({ confirmation_email }),
+      },
+      40_000,
+    ),
   tellerDeposit: (account_id: string, amount: string, currency: string, idempotency_key: string) =>
-    request<{ ok: boolean; operation_id: string; balance_minor: number }>("/api/teller/deposit", { method: "POST", body: JSON.stringify({ account_id, amount, currency, idempotency_key }) }, 45_000),
+    request<{ ok: boolean; operation_id: string; balance_minor: number }>(
+      "/api/teller/deposit",
+      { method: "POST", body: JSON.stringify({ account_id, amount, currency, idempotency_key }) },
+      45_000,
+    ),
   tellerWithdraw: (account_id: string, amount: string, currency: string, idempotency_key: string) =>
-    request<{ ok: boolean; operation_id: string; balance_minor: number }>("/api/teller/withdraw", { method: "POST", body: JSON.stringify({ account_id, amount, currency, idempotency_key }) }, 45_000),
+    request<{ ok: boolean; operation_id: string; balance_minor: number }>(
+      "/api/teller/withdraw",
+      { method: "POST", body: JSON.stringify({ account_id, amount, currency, idempotency_key }) },
+      45_000,
+    ),
   pendingCards: () => get<GatewayCard[]>("/api/admin/cards"),
   reviewCard: (id: string, approved: boolean) =>
     post<{ ok: boolean; status: string }>(`/api/admin/cards/${encodeURIComponent(id)}/review`, {
       approved,
     }),
+  regionalMaintenance: () => get<{ regions: Array<{ region: string; state: string; blocked: boolean }> }>("/api/maintenance/regions"),
+  intercontinentalStatus: () => get<GatewayIntercontinentalStatus>("/api/admin/intercontinental"),
+  promoteIntercontinental: (code: string, candidate_region: string) =>
+    request<{ ok: boolean; message: string; fanout: Array<{ region: string; ready: boolean; error?: string }> }>(
+      `/api/admin/intercontinental/${encodeURIComponent(code)}/promote`,
+      { method: "POST", body: JSON.stringify({ candidate_region }) },
+      600_000,
+    ),
+  rejoinIntercontinental: (code: string) =>
+    request<{ ok: boolean; message: string; fanout: Array<{ region: string; ready: boolean; error?: string }> }>(
+      `/api/admin/intercontinental/${encodeURIComponent(code)}/rejoin`,
+      { method: "POST", body: JSON.stringify({}) },
+      1_800_000,
+    ),
   nodeActions: () => get<GatewayNodeActions>("/api/admin/node-actions"),
   requestNodeAction: (
     code: string,
-    action: "STOP_PRIMARY" | "START_PRIMARY",
+    action: "STOP_PRIMARY" | "START_PRIMARY" | "STOP_REGION" | "START_REGION",
     reason: "MAINTENANCE" | "FAULT" | "SECURITY" | "UPGRADE" | "FAILOVER_TEST" | "OTHER",
     note = "",
   ) =>
@@ -244,7 +311,12 @@ export const gateway = {
   receipt: (id: string) => requestBlob(`/api/transactions/${encodeURIComponent(id)}/receipt.pdf`),
 };
 
-export type RoleHome = "/cliente/visao-geral" | "/gerente/visao-geral" | "/gerente-global/visao-geral" | "/filial/visao-geral" | "/balcao/operacoes";
+export type RoleHome =
+  | "/cliente/visao-geral"
+  | "/gerente/visao-geral"
+  | "/gerente-global/visao-geral"
+  | "/filial/visao-geral"
+  | "/balcao/operacoes";
 
 export function roleHome(role: GatewayRole): RoleHome | null {
   if (role === "client") return "/cliente/visao-geral";
@@ -275,11 +347,20 @@ export function readTransferKey(): { fingerprint: string; key: string } | null {
     const raw = window.sessionStorage.getItem(TRANSFER_KEY_STORAGE);
     if (!raw) return null;
     const value: unknown = JSON.parse(raw);
-    if (value && typeof value === "object" && "fingerprint" in value && "key" in value &&
-        typeof value.fingerprint === "string" && typeof value.key === "string" && value.key.length >= 8) {
+    if (
+      value &&
+      typeof value === "object" &&
+      "fingerprint" in value &&
+      "key" in value &&
+      typeof value.fingerprint === "string" &&
+      typeof value.key === "string" &&
+      value.key.length >= 8
+    ) {
       return { fingerprint: value.fingerprint, key: value.key };
     }
-  } catch { /* sessão sem armazenamento */ }
+  } catch {
+    /* sessão sem armazenamento */
+  }
   return null;
 }
 export function writeTransferKey(value: { fingerprint: string; key: string } | null): void {
@@ -287,5 +368,7 @@ export function writeTransferKey(value: { fingerprint: string; key: string } | n
   try {
     if (value) window.sessionStorage.setItem(TRANSFER_KEY_STORAGE, JSON.stringify(value));
     else window.sessionStorage.removeItem(TRANSFER_KEY_STORAGE);
-  } catch { /* sessão sem armazenamento */ }
+  } catch {
+    /* sessão sem armazenamento */
+  }
 }

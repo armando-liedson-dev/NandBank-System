@@ -66,7 +66,7 @@ try {
         docker compose ps gateway
         Assert-OK 'docker compose ps gateway'
         Write-Host "`nPublicacao aplicada. Backup anterior: $backup" -ForegroundColor Green
-        Write-Host 'Abra https://localhost:8443 e execute TESTAR_GATEWAY.py.'
+        Write-Host 'Abra https://localhost:8444 e execute TESTAR_GATEWAY.py.'
     } catch {
         $erro = $_
         if ($alterou) {

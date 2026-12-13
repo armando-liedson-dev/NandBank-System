@@ -1,63 +1,73 @@
-# Testes obrigatórios e defesa prática
+# Plano de testes e demonstração — NandBank FINAL
 
-## 1. Instalar e registar evidências
+## 1. Preparação
 
-Executar `INICIAR_WINDOWS.bat`, abrir https://localhost:8443 e capturar `docker compose ps`. Verificar que as bases e a rede de seis regiões foram iniciadas. Registar o IP local utilizado pelos telemóveis (não confundir com estar realmente a alojar servidores em continentes físicos).
+1. Executar `INICIAR_WINDOWS.bat` na pasta nova do NandBank FINAL.
+2. Abrir `https://localhost:8444`.
+3. Consultar as credenciais locais em `.credentials`.
+4. Executar `CONFIAR_CA_WINDOWS.bat` para confiar na CA académica do utilizador actual.
+5. Confirmar `docker compose ps` e que os sete PostgreSQL estão `healthy`.
 
-## 2. Testes automatizados (antes de abrir a apresentação)
+## 2. Teste de autenticação e perfis
 
-Executar `TESTAR_TUDO_WINDOWS.bat`. O script `backend/app/smoke.py` verifica:
+- Entrar como gerente global.
+- Confirmar visão global, clientes, operações, infraestrutura e auditoria.
+- Entrar como gerente regional.
+- Confirmar que só vê os dados e os nós da região autorizada.
+- Entrar como gerente de filial e operador de balcão.
+- Confirmar as operações de balcão e o âmbito da filial.
+- Criar uma conta de cliente e confirmar a visão pessoal.
 
-1. API e seis regiões disponíveis;
-2. cadastro de cliente Madrid (EUR) e Xangai (CNY);
-3. depósito de 700 EUR por gerente europeu;
-4. repetição do depósito com mesma chave sem crédito duplicado;
-5. débito de 120 EUR + comissão, crédito correspondente em CNY após 2PC;
-6. repetição da mesma transferência com a mesma chave sem segundo débito;
-7. recusa por saldo insuficiente sem afectar nenhum saldo;
-8. transferência intrarregional ACID para Lisboa;
-9. comprovativo PDF autenticado;
-10. gestor regional com visão do próprio nó.
+## 3. Teste de transferência
 
-Se surgir erro, copiar o terminal e executar `docker compose logs --tail=90 gateway router legacy eu-primary eu-standby as-primary as-standby db-global db-eu db-as`. **Não apagues volumes para corrigir.**
+1. Criar uma conta na Europa (Madrid/EUR) e outra na Ásia (Xangai/CNY).
+2. Como gerente europeu, efectuar um depósito fictício na conta de origem.
+3. Entrar como cliente de origem e efectuar uma transferência para a conta de destino.
+4. Confirmar cotação, comissão, débito, crédito, estado COMMITTED e comprovativo PDF.
+5. Repetir o mesmo pedido com a mesma chave de idempotência e confirmar que não duplica o débito.
+6. Tentar uma transferência superior ao saldo e confirmar ABORTED sem alteração dos saldos.
 
-## 3. Demonstração com dois telemóveis
+## 4. Teste de failover da aplicação
 
-Ambos na mesma rede. Abrir `https://<IP_PC>:8443` (CA de teste). No telemóvel 1, criar conta em Espanha/Madrid com EUR; no telemóvel 2, criar conta em China/Xangai com CNY. Copiar ID da conta de Xangai. No PC, entrar como gerente europeu e efectuar depósito na conta Madrid. No primeiro telemóvel, transferir para a conta Xangai, mostrar cotação e comissão, confirmar. No segundo, consultar saldo e movimentos. No PC, gerente global consulta o histórico e as regiões. Descarregar comprovativo PDF no telemóvel 1.
+1. Confirmar que o `primary` e o `standby` da região estão disponíveis.
+2. Entrar no painel Infraestrutura com um perfil autorizado.
+3. Solicitar a paragem do serviço principal e acompanhar o estado do pedido do agente.
+4. Confirmar que o HAProxy encaminha as chamadas para o serviço standby.
+5. Observar o período de segurança e a indisponibilidade temporária de novas operações.
+6. Repor o primary pela interface ou por `ferramentas\DEMO_FAILOVER_WINDOWS.bat`.
+7. Confirmar que o primary regressa e que a região fica operacional após o período de segurança.
 
-## 4. Falha de aplicação durante serviço
+**O ensaio demonstra failover de aplicação.** Não demonstra promoção de uma réplica PostgreSQL, porque primary e standby partilham a mesma base regional.
 
-Executar `DEMO_FAILOVER_WINDOWS.bat`, ou manualmente:
+## 5. Teste DFS (Fases 4 e 5)
+
+Executar a instalação e os testes:
 
 ```powershell
-docker compose stop as-primary
-Start-Sleep -Seconds 7
-docker compose exec -T gateway python -m app.smoke
-docker compose up -d --no-build as-primary
+powershell -NoProfile -ExecutionPolicy Bypass -File .\INSTALAR_E_TESTAR_FASES_4_E_5.ps1 -Modo InstalarETestar
 ```
 
-Na página "Nós continentais" o campo Ásia deve indicar **Reserva** enquanto a principal estiver parada. O teste automático deve confirmar transferências e depósitos no cenário de falha de **aplicação**. Não garante sucesso se a base regional cair.
+Repetir quando necessário:
 
-## 5. Falha do coordenador e recuperação de 2PC
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\INSTALAR_E_TESTAR_FASES_4_E_5.ps1 -Modo Testar
+```
 
-A interrupção do coordenador a meio de um `PREPARE` pode bloquear temporariamente linhas até à decisão de recuperação. Apresentar logs e verificar a recuperação automática após reinício. Se forçar falhas manualmente, anotar ID da transacção; inspecionar `pg_prepared_xacts`, decisões no banco global e estado das duas contas antes de considerar concluído. **Nunca confirmar uma transacção que só foi preparada.**
+Guardar os logs e as evidências produzidas em `.private-backups/`.
 
-## 6. Saldo insuficiente
+## 6. Testes automatizados
 
-Cliente com 50 EUR tenta enviar 20.000 EUR: mensagem `SALDO_INSUFICIENTE`, saldo origem intacto, nenhum crédito destino, estado `ABORTED`.
+```powershell
+.\TESTAR_TUDO_WINDOWS.bat
+python .\ferramentas\VALIDAR_NANDBANK.py
+python .\ferramentas\VALIDAR_CODIGO.py
+```
 
-## 7. Moedas e depósitos de balcão
+## 7. Diagnóstico
 
-Criar conta EUR e depositar MZN no painel do gerente autorizado. Observar montante e moeda recebida, taxa, saldo de crédito em EUR e registo no painel. Mostrar que a taxa DEMO pode ser alterada pelo gerente global; a transferência seguinte utiliza a taxa nova, mas anteriores guardam a antiga.
+```powershell
+docker compose ps
+docker compose logs --tail=80 gateway router legacy af-primary af-standby db-global db-af
+```
 
-## 8. Concorrência e idempotência
-
-Fazer duas transferências simultâneas de uma conta com saldo para uma só, tentar repetir uma `idempotency_key` e mostrar apenas uma aplicação. O PostgreSQL utiliza `SELECT FOR UPDATE` e 2PC para controlar as operações. Para a defesa, usar logs reais para provar o resultado.
-
-## 9. DFS/NFS
-
-Executar `scripts/VERIFICAR_DFS_WINDOWS.ps1` e demonstrar escrita e leitura do mesmo ficheiro por dois contentores. Só marcar como concluído se a montagem e o teste de concorrência tiverem êxito no Windows/WSL2.
-
-## 10. Evidências para o relatório
-
-Usar capturas do Docker, endereços/portas da rede, GET `/docs`, painéis, formulário FX, transferência Madrid→Xangai, saldos antes/depois, `db` com estados 2PC, falha/standby, NFS, HMAC válido/inválido e PDFs. As figuras de demonstração precisam de registos reais. O ficheiro de arquitectura serve para os diagramas teóricos.
+Não executar `docker compose down -v` nem `docker volume rm` durante os testes.

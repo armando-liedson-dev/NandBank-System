@@ -32,8 +32,11 @@ try:
  services=compose['services']
  check('6 continentes com primário/reserva',all(f'{c}-primary' in services and f'{c}-standby' in services for c in ('af','as','eu','na','sa','oc')))
  check('7 bases PostgreSQL',all(f'db-{c}' in services for c in ('global','af','as','eu','na','sa','oc')))
+ check('Projecto Docker isolado da versão antiga',compose.get('name')=='nandbank-final')
+ check('Imagens Docker versionadas',services['gateway'].get('image')=='nandbank-final-bank:2.0' and services['legacy'].get('image')=='nandbank-final-legacy:2.0')
+ check('Porta local separada', 'GATEWAY_PORT' in str(services['gateway'].get('ports',[])))
 except Exception:check('Docker Compose YAML válido',False)
-check('Frontend React com assets estáticos', bool(re.search(r'/static/assets/[^\" ]+\.js',(ROOT/'frontend/static/index.html').read_text(encoding='utf8'))))
+check('Frontend React com assets estáticos', bool(re.search(r'/static/assets/[^\" ]+\.js',(ROOT/'frontend/static/index.html').read_text(encoding='utf8'))) and (ROOT/'frontend/static/assets').is_dir())
 check('API com gestao de clientes',"@app.patch('/api/admin/customers/{customer_id}/status')" in (ROOT/'backend/app/gateway.py').read_text(encoding='utf8'))
 # Se houver Git, garantir que segredos não estão versionados; .env e .credentials
 # devem existir localmente em instalacoes reais, por isso não reprovar por existirem.

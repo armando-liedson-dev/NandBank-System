@@ -5,7 +5,7 @@ Projecto académico NandBank | Windows / PowerShell / Docker Desktop.
 ## Arquitectura (com o sistema existente)
 
 ```text
-Browser (HTTPS 8443)
+Browser (HTTPS host 8444; container 8443)
     |  /, /entrar, /cliente/*, /gerente/*
     v
 FastAPI gateway (serviço Docker "gateway")
@@ -26,7 +26,7 @@ A integração usa mesma origem (`VITE_API_BASE_URL` vazio). O build `npm run bu
 3. Na pasta extraída, execute `powershell -NoProfile -ExecutionPolicy Bypass -File .\APLICAR_PARTE2.ps1 -Projeto "C:\caminho\NandBank"`.
 4. Em NandBank, execute `py -3 .\scripts\parte2\VALIDAR_CONTRATO.py`.
 5. Compile e publique: `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\parte2\COMPILAR_E_PUBLICAR.ps1`.
-6. Abra https://localhost:8443. Não contorne erros de certificado no browser; configure a CA de laboratório quando necessário.
+6. Abra https://localhost:8444. Não contorne erros de certificado no browser; configure a CA de laboratório quando necessário.
 7. Teste com `py -3 .\scripts\parte2\TESTAR_GATEWAY.py --insecure-local` (o parâmetro somente para localhost e apenas no teste automatizado).
 8. Teste login de perfil autorizado: `py -3 .\scripts\parte2\TESTAR_GATEWAY.py --insecure-local --email admin@nandbank.local`. A password é pedida sem aparecer no ecrã.
 

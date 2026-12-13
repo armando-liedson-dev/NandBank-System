@@ -9,7 +9,7 @@
     "build:gateway": "node scripts/build-gateway.mjs",
     "build:dev": "vite build --mode development",
     "preview": "vite preview",
-    "lint": "eslint .",
+    "lint": "eslint src",
     "format": "prettier --write .",
     "test": "vitest run",
     "test:watch": "vitest",

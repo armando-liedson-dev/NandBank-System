@@ -32,17 +32,33 @@ def probe_instance(region, instance, timeout=1.8):
             raise RuntimeError('Resposta de saúde não corresponde à instância consultada')
         return data
 
-def call(region,path,payload=None,method='POST'):
-    """mTLS verificado com três caminhos redundantes: HAProxy, principal, standby.
+def _active_route(region):
+    """Resolve o continente físico que actualmente aloja os dados da região."""
+    try:
+        with connect() as c:
+            row=c.execute("""SELECT data_region,active_region,db_host,db_name,epoch,state
+                FROM region_failover_routes WHERE data_region=%s""",(region,)).fetchone()
+        if row:
+            return row
+    except Exception as exc:
+        LOG.error('Controlador de rotas indisponível para %s: %s',region,exc)
+        raise HTTPException(503,'Plano de controlo indisponível; operação regional bloqueada por segurança.')
+    raise HTTPException(503,f'Rota de dados não inicializada para {region.upper()}.')
 
-    O encaminhamento directo e usado apenas se o router nao responder; cada
-    operacao que pode ser repetida possui idempotencia no backend regional.
-    Nunca ignorar TLS, e nunca tratar resposta de negocio 4xx como sucesso.
-    """
-    endpoints=[('router',region_url(region)),
-               ('principal',f'https://{region}-primary:9443'),
-               ('reserva',f'https://{region}-standby:9443')]
-    headers={'Authorization':'Bearer '+service_token()}
+def call(region,path,payload=None,method='POST'):
+    """Encaminha dados regionais para o continente que detém o epoch activo."""
+    route=_active_route(region)
+    host_region=route['active_region']
+    if route['state'] not in ('LOCAL','FAILOVER','DRAINING'):
+        raise HTTPException(503,f'{region.upper()}: região em recuperação; operações bloqueadas')
+    headers={
+        'Authorization':'Bearer '+service_token(),
+        'X-NandBank-Data-Region':region,
+        'X-NandBank-Route-Epoch':str(route['epoch'])
+    }
+    endpoints=[('router',region_url(host_region)),
+               ('principal',f'https://{host_region}-primary:9443'),
+               ('reserva',f'https://{host_region}-standby:9443')]
     last=''
     for round_ in range(2):
         for label,base in endpoints:
@@ -51,22 +67,19 @@ def call(region,path,payload=None,method='POST'):
                     response=(client.post(base+path,json=payload,headers=headers)
                               if method=='POST' else client.get(base+path,headers=headers))
                 if response.status_code>=400:
-                    try:
-                        detail=response.json().get('detail','Erro regional')
-                    except Exception:
-                        detail=response.text[:200]
+                    try: detail=response.json().get('detail','Erro regional')
+                    except Exception: detail=response.text[:200]
                     if response.status_code in (502,503,504):
                         last=f'{label}: HTTP {response.status_code}: {detail}'
-                        LOG.warning('Falha transitória %s %s: %s',region,label,last)
+                        LOG.warning('Falha transitória %s/%s via %s: %s',region,host_region,label,last)
                         continue
                     raise HTTPException(response.status_code,f'{region.upper()}: {detail}')
                 return response.json()
             except (httpx.TransportError,httpx.TimeoutException) as e:
                 last=f'{label}: {type(e).__name__}: {str(e)[:150]}'
-                LOG.warning('Falha de transporte %s %s %s: %s',region,label,path,last)
-        if round_==0:
-            time.sleep(1.5)
-    raise HTTPException(503,f'{region.upper()}: router, principal e standby indisponíveis ({last[:150]})')
+                LOG.warning('Falha de transporte %s/%s %s: %s',region,host_region,path,last)
+        if round_==0: time.sleep(1.0)
+    raise HTTPException(503,f'{region.upper()}: continente activo {host_region.upper()} indisponível ({last[:150]})')
 
 def legacy_check(row):
     payload={'transaction_id':row['id'],'source_region':row['source_region'],'dest_region':row['dest_region'],

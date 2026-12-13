@@ -23,7 +23,9 @@ Set-Location -LiteralPath $root
 function Registar([string]$texto) {
     try { Add-Content -LiteralPath $log -Encoding UTF8 -Value "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $texto" } catch {}
 }
-# Se o Docker ainda nao iniciou, aguardar sem alterar quaisquer contentores.
+# Aguardar pelo Docker sem executar "compose up" global.
+# Os restart policies tratam de falhas inesperadas; os nos parados pelo
+# Administrador Global devem permanecer parados ate ordem explicita START_REGION.
 while ($true) {
     try {
         $null = & docker.exe info '--format' '{{.ServerVersion}}' 2>$null
@@ -31,16 +33,7 @@ while ($true) {
     } catch {}
     Start-Sleep -Seconds 15
 }
-Registar 'Docker disponivel; a recuperar servicos normais do NandBank sem build nem volumes removidos.'
-while ($true) {
-    try {
-        $null = & docker.exe compose up -d --no-build 2>&1
-        if ($LASTEXITCODE -eq 0) { break }
-        Registar "Compose up falhou (exit=$LASTEXITCODE); nova tentativa em 20 segundos."
-    } catch { Registar "Compose indisponivel: $($_.Exception.Message)" }
-    Start-Sleep -Seconds 20
-}
-Registar 'Servicos do projecto iniciados; iniciando agente original.' 
+Registar 'Docker disponivel; a iniciar apenas o agente. Nenhum no regional sera reiniciado automaticamente.'
 while ($true) {
     try {
         # O agente existente faz polling do Gateway e executa apenas ordens autorizadas.

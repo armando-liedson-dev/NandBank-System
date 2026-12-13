@@ -48,5 +48,19 @@ CREATE TABLE IF NOT EXISTS audit_events(
 -- NandBank; também criadas automaticamente na inicialização para volumes existentes.
 CREATE TABLE IF NOT EXISTS virtual_cards (id text PRIMARY KEY,account_id text NOT NULL REFERENCES account_registry(id),user_id text NOT NULL REFERENCES users(id),region text NOT NULL,last4 text NOT NULL,status text NOT NULL DEFAULT 'REQUESTED' CHECK(status IN ('REQUESTED','ACTIVE','FROZEN','REJECTED','CANCELLED')),created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now(),reviewed_by text,reviewed_at timestamptz);
 CREATE INDEX IF NOT EXISTS ix_cards_user ON virtual_cards(user_id);
-CREATE TABLE IF NOT EXISTS node_control_jobs (id text PRIMARY KEY, region text NOT NULL,action text NOT NULL CHECK(action IN ('STOP_PRIMARY','START_PRIMARY')),reason text NOT NULL,note text NOT NULL DEFAULT '',actor_id text NOT NULL REFERENCES users(id),status text NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING','RUNNING','COMPLETED','FAILED')),result text NOT NULL DEFAULT '',created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now());
+CREATE TABLE IF NOT EXISTS node_control_jobs (id text PRIMARY KEY, region text NOT NULL,action text NOT NULL CHECK(action IN ('STOP_PRIMARY','START_PRIMARY','STOP_REGION','START_REGION')),reason text NOT NULL,note text NOT NULL DEFAULT '',actor_id text NOT NULL REFERENCES users(id),status text NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING','RUNNING','COMPLETED','FAILED')),result text NOT NULL DEFAULT '',created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now());
 CREATE INDEX IF NOT EXISTS ix_node_jobs_status ON node_control_jobs(status,created_at);
+
+
+CREATE TABLE IF NOT EXISTS region_failover_routes(
+  data_region text PRIMARY KEY CHECK(data_region IN ('af','eu','as','na','sa','oc')),
+  active_region text NOT NULL CHECK(active_region IN ('af','eu','as','na','sa','oc')),
+  db_host text NOT NULL, db_name text NOT NULL, epoch bigint NOT NULL DEFAULT 1,
+  state text NOT NULL DEFAULT 'LOCAL' CHECK(state IN ('LOCAL','FAILOVER','DRAINING','RECOVERING')),
+  updated_at timestamptz NOT NULL DEFAULT now(), updated_by text
+);
+CREATE TABLE IF NOT EXISTS intercontinental_failover_events(
+  id text PRIMARY KEY, data_region text NOT NULL, previous_region text NOT NULL,
+  active_region text NOT NULL, epoch bigint NOT NULL, action text NOT NULL,
+  actor_id text, details jsonb NOT NULL DEFAULT '{}'::jsonb, created_at timestamptz NOT NULL DEFAULT now()
+);

@@ -23,7 +23,9 @@ function NotFoundComponent() {
         <p className="mt-2 text-sm text-muted-foreground">
           A página que procura não existe ou foi movida.
         </p>
-        <Button asChild className="mt-6"><Link to="/">Voltar ao início</Link></Button>
+        <Button asChild className="mt-6">
+          <Link to="/">Voltar ao início</Link>
+        </Button>
       </div>
     </div>
   );
@@ -54,7 +56,9 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
           >
             Tentar novamente
           </Button>
-          <Button asChild variant="outline"><Link to="/">Voltar ao início</Link></Button>
+          <Button asChild variant="outline">
+            <Link to="/">Voltar ao início</Link>
+          </Button>
         </div>
       </div>
     </div>
@@ -69,10 +73,18 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "NandBank — banca digital distribuída" },
-      { name: "description", content: "Interface académica NandBank preparada para integração com o Gateway FastAPI existente." },
+      {
+        name: "description",
+        content:
+          "Interface académica NandBank preparada para integração com o Gateway FastAPI existente.",
+      },
       { name: "author", content: "NandBank" },
       { property: "og:title", content: "NandBank — banca digital distribuída" },
-      { property: "og:description", content: "Interface académica NandBank preparada para integração com o Gateway FastAPI existente." },
+      {
+        property: "og:description",
+        content:
+          "Interface académica NandBank preparada para integração com o Gateway FastAPI existente.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -83,8 +95,16 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       },
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
-      { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" },
-      { rel: "icon", href: import.meta.env["VITE_LOCAL_ASSETS"] === "true" ? "/static/favicon.png" : "/favicon.png", type: "image/png" },
+      {
+        rel: "stylesheet",
+        href: "https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap",
+      },
+      {
+        rel: "icon",
+        href:
+          import.meta.env["VITE_LOCAL_ASSETS"] === "true" ? "/static/favicon.png" : "/favicon.png",
+        type: "image/png",
+      },
     ],
   }),
   ...(import.meta.env["VITE_GATEWAY_BUILD"] === "true" ? {} : { shellComponent: RootShell }),

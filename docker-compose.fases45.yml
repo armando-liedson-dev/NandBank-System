@@ -99,7 +99,7 @@ services:
     networks: [dfsnet]
 
   dfs-audit-exporter:
-    image: globalscale-bank:1.0
+    image: nandbank-final-bank:2.0
     command: ['python', '-u', '/opt/fases45/audit_exporter.py']
     environment:
       PG_PASSWORD: ${PG_PASSWORD:?Falta PG_PASSWORD}

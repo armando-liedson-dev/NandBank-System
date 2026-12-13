@@ -1,10 +1,4 @@
-import type {
-  GatewayCard,
-  GatewayMe,
-  GatewayNode,
-  GatewayStats,
-  GatewayTransfer,
-} from "./types";
+import type { GatewayCard, GatewayMe, GatewayNode, GatewayStats, GatewayTransfer } from "./types";
 
 export const DEMO_CUSTOMER: GatewayMe = {
   user: {
@@ -84,10 +78,52 @@ export const DEMO_STATS: GatewayStats = {
 };
 
 export const DEMO_NODES: GatewayNode[] = [
-  { code: "AF", region: "AF", region_name: "África", primary_up: true, standby_up: true, service_available: true },
-  { code: "EU", region: "EU", region_name: "Europa", primary_up: true, standby_up: true, service_available: true },
-  { code: "AS", region: "AS", region_name: "Ásia", primary_up: true, standby_up: true, service_available: true },
-  { code: "NA", region: "NA", region_name: "América do Norte", primary_up: true, standby_up: true, service_available: true },
-  { code: "SA", region: "SA", region_name: "América do Sul", primary_up: true, standby_up: true, service_available: true },
-  { code: "OC", region: "OC", region_name: "Oceânia", primary_up: true, standby_up: true, service_available: true },
+  {
+    code: "AF",
+    region: "AF",
+    region_name: "África",
+    primary_up: true,
+    standby_up: true,
+    service_available: true,
+  },
+  {
+    code: "EU",
+    region: "EU",
+    region_name: "Europa",
+    primary_up: true,
+    standby_up: true,
+    service_available: true,
+  },
+  {
+    code: "AS",
+    region: "AS",
+    region_name: "Ásia",
+    primary_up: true,
+    standby_up: true,
+    service_available: true,
+  },
+  {
+    code: "NA",
+    region: "NA",
+    region_name: "América do Norte",
+    primary_up: true,
+    standby_up: true,
+    service_available: true,
+  },
+  {
+    code: "SA",
+    region: "SA",
+    region_name: "América do Sul",
+    primary_up: true,
+    standby_up: true,
+    service_available: true,
+  },
+  {
+    code: "OC",
+    region: "OC",
+    region_name: "Oceânia",
+    primary_up: true,
+    standby_up: true,
+    service_available: true,
+  },
 ];

@@ -10,3 +10,11 @@ certs
 *.log
 
 .private-backups/
+
+.backups/
+.private-backups/
+.evidences/
+**/*.dump
+**/*.bak*
+**/node_modules/
+**/dist-gateway/

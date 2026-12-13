@@ -1,9 +1,5 @@
 export type GatewayRole =
-  | "client"
-  | "regional_manager"
-  | "global_manager"
-  | "branch_manager"
-  | "teller";
+  "client" | "regional_manager" | "global_manager" | "branch_manager" | "teller";
 
 export interface GatewayUser {
   id: string;
@@ -161,8 +157,68 @@ export interface GatewayCustomer {
 }
 export interface GatewayCustomerActivity {
   customer: GatewayCustomer;
-  accounts: Array<{ id: string; region: string; branch: string; currency: string; created_at: string }>;
-  operations: Array<{ id: string; operation_type: string; amount_minor: number; account_id: string; status: string; created_at: string }>;
-  transfers: Array<{ id: string; source_id: string; destination_id: string; amount_minor: number; source_currency: string; status: string; created_at: string }>;
-  cards: Array<{ id: string; account_id: string; last4: string; status: string; created_at: string }>;
+  accounts: Array<{
+    id: string;
+    region: string;
+    branch: string;
+    currency: string;
+    created_at: string;
+  }>;
+  operations: Array<{
+    id: string;
+    operation_type: string;
+    amount_minor: number;
+    account_id: string;
+    status: string;
+    created_at: string;
+  }>;
+  transfers: Array<{
+    id: string;
+    source_id: string;
+    destination_id: string;
+    amount_minor: number;
+    source_currency: string;
+    status: string;
+    created_at: string;
+  }>;
+  cards: Array<{
+    id: string;
+    account_id: string;
+    last4: string;
+    status: string;
+    created_at: string;
+  }>;
+}
+
+export interface GatewayIntercontinentalCandidate {
+  region: string;
+  name: string;
+  ready: boolean;
+  reason: string;
+  database?: string;
+  pending_tables?: number;
+  subscription_enabled?: boolean;
+  two_phase_state?: string;
+  replication_active?: boolean;
+  last_replication_at?: string | null;
+  accounts?: number;
+  ledger_entries?: number;
+  balance_total_minor?: number;
+}
+export interface GatewayIntercontinentalRoute {
+  data_region: string;
+  active_region: string;
+  db_host: string;
+  db_name: string;
+  epoch: number;
+  state: "LOCAL" | "FAILOVER" | "RECOVERING" | string;
+  updated_at?: string;
+  origin_ready?: boolean;
+  recovery_busy?: boolean;
+  recovery_stage?: string | null;
+  candidates: GatewayIntercontinentalCandidate[];
+}
+export interface GatewayIntercontinentalStatus {
+  routes: GatewayIntercontinentalRoute[];
+  replication_model: string;
 }
